@@ -4,11 +4,110 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Gestão de Gastos</title>
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body>
-  <main>
-    <h1>Gestão de Gastos</h1>
-    <p>Projeto inicializado com Capacitor.</p>
-  </main>
+  <!-- Tela de Login -->
+  <section id="login-screen" class="login-screen">
+    <div class="login-card">
+      <div class="brand-badge">💸</div>
+      <h1>Gestão de Gastos</h1>
+      <p>Controle suas receitas e despesas sincronizadas com a sua planilha Google.</p>
+      <button id="btn-google-login" class="btn-google" type="button">
+        Entrar com Google
+      </button>
+      <p id="login-error" class="error-msg hidden"></p>
+    </div>
+  </section>
+
+  <!-- App Principal -->
+  <div id="app-screen" class="app-screen hidden">
+    <header class="topbar">
+      <div>
+        <h2>Gestão de Gastos</h2>
+        <span id="user-email" class="user-email"></span>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-refresh" class="btn-icon" title="Atualizar" type="button">↻</button>
+        <button id="btn-logout" class="btn-ghost" type="button">Sair</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Cards de Resumo -->
+      <section class="summary-grid">
+        <article class="summary-card income">
+          <span>Receitas</span>
+          <strong id="total-income">R$ 0,00</strong>
+        </article>
+        <article class="summary-card expense">
+          <span>Despesas</span>
+          <strong id="total-expense">R$ 0,00</strong>
+        </article>
+        <article class="summary-card balance">
+          <span>Saldo</span>
+          <strong id="total-balance">R$ 0,00</strong>
+        </article>
+      </section>
+
+      <!-- Formulário de Lançamento -->
+      <section class="card">
+        <h3 id="form-title">Novo Lançamento</h3>
+        <form id="transaction-form" class="tx-form">
+          <input type="hidden" id="tx-row-index" />
+          <div class="form-row">
+            <label>
+              Data
+              <input type="date" id="tx-date" required />
+            </label>
+            <label>
+              Tipo
+              <select id="tx-type" required>
+                <option value="Despesa">Despesa</option>
+                <option value="Receita">Receita</option>
+              </select>
+            </label>
+          </div>
+          <div class="form-row">
+            <label>
+              Descrição
+              <input type="text" id="tx-desc" placeholder="Ex: Mercado, Salário..." required />
+            </label>
+            <label>
+              Categoria
+              <input type="text" id="tx-category" placeholder="Ex: Alimentação, Moradia" required />
+            </label>
+          </div>
+          <div class="form-row">
+            <label>
+              Valor (R$)
+              <input type="number" id="tx-amount" step="0.01" min="0.01" placeholder="0,00" required />
+            </label>
+          </div>
+          <div class="form-actions">
+            <button type="submit" id="btn-submit" class="btn-primary">Salvar</button>
+            <button type="button" id="btn-cancel-edit" class="btn-ghost hidden">Cancelar</button>
+          </div>
+        </form>
+      </section>
+
+      <!-- Lista de Lançamentos -->
+      <section class="card">
+        <div class="list-header">
+          <h3>Lançamentos</h3>
+          <select id="filter-type" class="filter-select">
+            <option value="Todos">Todos</option>
+            <option value="Receita">Receitas</option>
+            <option value="Despesa">Despesas</option>
+          </select>
+        </div>
+        <div id="tx-status" class="status-msg"></div>
+        <ul id="tx-list" class="tx-list"></ul>
+      </section>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
 </body>
 </html>
