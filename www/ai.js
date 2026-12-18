@@ -120,7 +120,7 @@ async function callGeminiWithFallback(userMessage, onProgress = () => {}, audioD
       role: 'user',
       parts: audioData
         ? [
-            { text: userMessage || 'Transcreva este �udio em portugu�s, entenda o contexto financeiro e execute ou responda ao que foi pedido.' },
+            { text: userMessage || 'Transcreva este áudio em português, entenda o contexto financeiro e execute ou responda ao que foi pedido.' },
             { inlineData: { mimeType: audioData.mimeType, data: audioData.base64 } },
           ]
         : [{ text: userMessage }],
@@ -401,7 +401,7 @@ function initAiChat() {
       if (Array.isArray(parsed.actions) && parsed.actions.length > 0) {
         const logs = await executeAiActions(parsed.actions);
         for (const log of logs) {
-          appendAiMessage("? " + log, 'action');
+          appendAiMessage("✓ " + log, 'action');
         }
       }
     } catch (err) {
@@ -415,45 +415,55 @@ function initAiChat() {
   }
 
   if (micBtn && navigator.mediaDevices?.getUserMedia) {
-    micBtn.addEventListener('click', async () => {
-      if (aiIsProcessing) return;
+    const startRecording = async (e) => {
+      e.preventDefault();
+      if (aiIsProcessing || isRecording) return;
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
+        mediaRecorder = new MediaRecorder(stream, { mimeType });
+        audioChunks = [];
 
-      if (!isRecording) {
-        try {
-          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
-          mediaRecorder = new MediaRecorder(stream, { mimeType });
-          audioChunks = [];
+        mediaRecorder.ondataavailable = (ev) => {
+          if (ev.data.size > 0) audioChunks.push(ev.data);
+        };
 
-          mediaRecorder.ondataavailable = (ev) => {
-            if (ev.data.size > 0) audioChunks.push(ev.data);
+        mediaRecorder.onstop = () => {
+          stream.getTracks().forEach((t) => t.stop());
+          if (audioChunks.length === 0) return;
+          const blob = new Blob(audioChunks, { type: mimeType });
+          const reader = new FileReader();
+          reader.onloadend = () => {
+            const base64 = String(reader.result).split(',')[1];
+            processAiRequest('🎤 Áudio enviado', '', { mimeType, base64 });
           };
+          reader.readAsDataURL(blob);
+        };
 
-          mediaRecorder.onstop = () => {
-            stream.getTracks().forEach((t) => t.stop());
-            const blob = new Blob(audioChunks, { type: mimeType });
-            const reader = new FileReader();
-            reader.onloadend = () => {
-              const base64 = String(reader.result).split(',')[1];
-              processAiRequest('🎤 Áudio enviado', '', { mimeType, base64 });
-            };
-            reader.readAsDataURL(blob);
-          };
-
-          mediaRecorder.start();
-          isRecording = true;
-          micBtn.classList.add('recording');
-          micBtn.title = 'Parar grava��o';
-        } catch (err) {
-          appendAiMessage("N�o foi poss�vel acessar o microfone: " + err.message, 'bot');
-        }
-      } else {
-        mediaRecorder.stop();
-        isRecording = false;
-        micBtn.classList.remove('recording');
-        micBtn.title = 'Gravar �udio';
+        mediaRecorder.start();
+        isRecording = true;
+        micBtn.classList.add('recording');
+        micBtn.title = 'Solte para enviar';
+      } catch (err) {
+        appendAiMessage('Não foi possível acessar o microfone: ' + err.message, 'bot');
       }
-    });
+    };
+
+    const stopRecording = () => {
+      if (!isRecording || !mediaRecorder) return;
+      if (mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+      isRecording = false;
+      micBtn.classList.remove('recording');
+      micBtn.title = 'Segure para gravar áudio';
+    };
+
+    micBtn.addEventListener('pointerdown', startRecording);
+    micBtn.addEventListener('pointerup', stopRecording);
+    micBtn.addEventListener('pointercancel', stopRecording);
+    micBtn.addEventListener('pointerleave', stopRecording);
+    micBtn.addEventListener('contextmenu', (e) => e.preventDefault());
   } else if (micBtn) {
     micBtn.style.display = 'none';
   }
