@@ -290,7 +290,7 @@ function isUUID(str) {
 async function loadTransactions() {
   setStatus('Carregando lançamentos...');
   try {
-    const range = encodeURIComponent(`${SHEET_NAME}!A1:R`);
+    const range = encodeURIComponent(`${SHEET_NAME}!A1:S`);
     const data = await sheetsFetch(
       `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}`
     );
@@ -321,6 +321,7 @@ async function loadTransactions() {
       const gastoFixo = (row[12] || '').trim();
       const createdAt = (row[16] || '').trim();
       const updatedAt = (row[17] || '').trim();
+      const createdBy = (row[18] || '').trim();
 
       if (!desc && amount === 0) continue;
 
@@ -340,6 +341,7 @@ async function loadTransactions() {
         ativo,
         createdAt,
         updatedAt,
+        createdBy,
       });
     }
 
@@ -555,6 +557,7 @@ function startEdit(tx) {
   txRowIndex.value = tx.rowIndex;
   txRowIndex.dataset.uuid = tx.uuid || '';
   txRowIndex.dataset.createdAt = tx.createdAt || '';
+  txRowIndex.dataset.createdBy = tx.createdBy || '';
   txDate.value = toInputDate(tx.date);
   txType.value = tx.type;
   txDesc.value = tx.desc;
@@ -575,6 +578,7 @@ function resetForm() {
   txRowIndex.value = '';
   txRowIndex.dataset.uuid = '';
   txRowIndex.dataset.createdAt = '';
+  txRowIndex.dataset.createdBy = '';
   txDate.value = new Date().toISOString().split('T')[0];
   txCategoryNew.classList.add('hidden');
   txCategoryNew.required = false;
@@ -598,6 +602,8 @@ async function saveTransaction(e) {
   const nowBr = formatNowBr();
   const uuid = txRowIndex.dataset.uuid || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
   const createdAt = txRowIndex.dataset.createdAt || nowBr;
+  const loggedEmail = localStorage.getItem(STORAGE_EMAIL_KEY) || '';
+  const createdBy = txRowIndex.dataset.createdBy || (loggedEmail !== 'Conectado' ? loggedEmail : '');
   const status = tipoPlanilha === 'Entrada' ? 'Recebido' : 'Pago';
 
   const gastoFixo = txFixed.checked ? 'Fixo' : '';
@@ -616,18 +622,19 @@ async function saveTransaction(e) {
     status,
     txObs.value.trim(),
     gastoFixo,
-    '',
+    'FALSE',
     '',
     'TRUE',
     createdAt,
     nowBr,
+    createdBy,
   ]];
 
   setStatus('Salvando...');
   try {
     const row = txRowIndex.value;
     if (row) {
-      const range = encodeURIComponent(`${SHEET_NAME}!A${row}:R${row}`);
+      const range = encodeURIComponent(`${SHEET_NAME}!A${row}:S${row}`);
       await sheetsFetch(
         `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
         { method: 'PUT', body: JSON.stringify({ values }) }
@@ -660,7 +667,7 @@ async function saveTransaction(e) {
         }
       );
 
-      const range = encodeURIComponent(`${SHEET_NAME}!A${lastRow}:R${lastRow}`);
+      const range = encodeURIComponent(`${SHEET_NAME}!A${lastRow}:S${lastRow}`);
       await sheetsFetch(
         `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
         { method: 'PUT', body: JSON.stringify({ values }) }
