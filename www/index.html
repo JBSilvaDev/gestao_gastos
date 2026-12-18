@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Gestão de Gastos</title>
-  <link rel="stylesheet" href="styles.css?v=4" />
+  <link rel="stylesheet" href="styles.css?v=6" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
@@ -26,9 +26,12 @@
   <div id="app-screen" class="app-screen hidden">
     <!-- Topbar -->
     <header class="topbar">
-      <div class="topbar-user">
+      <div id="user-menu-trigger" class="topbar-user" title="Menu do usuário">
         <div class="avatar">👤</div>
         <span id="user-email" class="user-email"></span>
+        <div id="user-menu" class="user-menu hidden">
+          <button id="btn-logout" class="btn-ghost user-menu-item" type="button">Sair</button>
+        </div>
       </div>
       <div class="period-dropdown">
         <button id="period-btn" class="period-select" type="button">Todos os períodos ▾</button>
@@ -36,7 +39,6 @@
       </div>
       <div class="topbar-actions">
         <button id="btn-refresh" class="btn-icon" title="Atualizar" type="button">↻</button>
-        <button id="btn-logout" class="btn-ghost" type="button">Sair</button>
       </div>
     </header>
 
@@ -250,7 +252,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=3"></script>
+  <script src="app.js?v=5"></script>
   <script src="ai.js?v=2"></script>
 </body>
 </html>

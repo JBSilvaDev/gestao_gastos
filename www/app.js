@@ -8,6 +8,7 @@ const STORAGE_TOKEN_KEY = 'gg_access_token';
 const STORAGE_EXPIRES_KEY = 'gg_token_expires_at';
 const STORAGE_EMAIL_KEY = 'gg_user_email';
 const STORAGE_NAME_KEY = 'gg_user_name';
+const STORAGE_PICTURE_KEY = 'gg_user_picture';
 
 const CHART_COLORS = ['#f59e0b', '#8b5cf6', '#ef4444', '#3b82f6', '#ec4899', '#10b981'];
 
@@ -165,6 +166,7 @@ async function fetchUserEmail(token) {
   const fallbackName = (data.email || '').split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
   const displayName = data.name || data.given_name || fallbackName;
   if (displayName) { localStorage.setItem(STORAGE_NAME_KEY, displayName); }
+  if (data.picture) { localStorage.setItem(STORAGE_PICTURE_KEY, data.picture); }
   return data.email || '';
 }
 
@@ -1069,6 +1071,7 @@ function initGoogleAuth() {
   tokenClient = google.accounts.oauth2.initTokenClient({
     client_id: GOOGLE_CLIENT_ID,
     scope: GOOGLE_SCOPES,
+    include_granted_scopes: true,
     callback: async (tokenResponse) => {
       if (tokenResponse.error) {
         if (pendingTokenReject) {
@@ -1101,6 +1104,7 @@ function initGoogleAuth() {
       localStorage.setItem(STORAGE_EMAIL_KEY, email || 'Conectado');
 
       userEmailEl.textContent = localStorage.getItem(STORAGE_NAME_KEY) || email || 'Conectado';
+      renderUserAvatar();
 
       loginScreen.classList.add('hidden');
       appScreen.classList.remove('hidden');
@@ -1126,6 +1130,8 @@ btnLogout.addEventListener('click', () => {
   localStorage.removeItem(STORAGE_EXPIRES_KEY);
   localStorage.removeItem(STORAGE_EMAIL_KEY);
   localStorage.removeItem(STORAGE_NAME_KEY);
+  localStorage.removeItem(STORAGE_PICTURE_KEY);
+  renderUserAvatar();
   userEmailEl.textContent = '';
   appScreen.classList.add('hidden');
   loginScreen.classList.remove('hidden');
@@ -1189,6 +1195,7 @@ window.addEventListener('load', async () => {
       fetchUserEmail(accessToken).then(() => {
         const name = localStorage.getItem(STORAGE_NAME_KEY);
         if (name) userEmailEl.textContent = name;
+        renderUserAvatar();
       }).catch(() => {});
     }
     loginScreen.classList.add('hidden');
@@ -1197,3 +1204,32 @@ window.addEventListener('load', async () => {
     await loadTransactions();
   }
 });
+
+function renderUserAvatar() {
+  const avatarEl = document.querySelector('.topbar-user .avatar');
+  if (!avatarEl) return;
+  const pic = localStorage.getItem(STORAGE_PICTURE_KEY);
+  if (pic) {
+    avatarEl.innerHTML = '';
+    const img = document.createElement('img');
+    img.src = pic;
+    img.alt = 'Avatar';
+    img.className = 'avatar-img';
+    img.referrerPolicy = 'no-referrer';
+    avatarEl.appendChild(img);
+  } else {
+    avatarEl.textContent = '👤';
+  }
+}
+renderUserAvatar();
+const userMenuTrigger = document.getElementById('user-menu-trigger');
+const userMenu = document.getElementById('user-menu');
+if (userMenuTrigger && userMenu) {
+  userMenuTrigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    userMenu.classList.toggle('hidden');
+  });
+  document.addEventListener('click', () => {
+    userMenu.classList.add('hidden');
+  });
+}
