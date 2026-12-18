@@ -22,6 +22,15 @@ const AI_MODELS = [
 let aiChatHistory = [];
 let aiIsProcessing = false;
 
+function resetAiChat() {
+  aiChatHistory = [];
+  const container = document.getElementById('ai-messages');
+  if (container) {
+    container.innerHTML = '';
+    appendAiMessage('Olá! Sou seu assistente financeiro. Posso analisar seus gastos, registrar novos lançamentos ou atualizar itens existentes.', 'bot');
+  }
+}
+
 async function fetchUserApiKeys() {
   const loggedEmail = (localStorage.getItem(STORAGE_EMAIL_KEY) || '').trim().toLowerCase();
   if (!loggedEmail || loggedEmail === 'conectado') {
@@ -52,12 +61,28 @@ async function fetchUserApiKeys() {
 function buildSpreadsheetContext() {
   const activeTxs = Array.isArray(transactions) ? transactions : [];
   const categories = [...new Set(activeTxs.map((t) => t.category).filter(Boolean))];
-  const periods = [...new Set(activeTxs.map((t) => t.anoMes).filter(Boolean))].sort().reverse();
+  const getAnoMes = (t) => (typeof getTxAnoMes === 'function' ? getTxAnoMes(t) : t.anoMes);
+  const periods = [...new Set(activeTxs.map(getAnoMes).filter(Boolean))].sort().reverse();
 
-  const compactTxs = activeTxs.map((t) => ({
+  const currentPeriod = typeof selectedPeriod !== 'undefined' && selectedPeriod && selectedPeriod !== 'Todos'
+    ? selectedPeriod
+    : (periods[0] || '');
+
+  const resumoPorPeriodo = periods.map((p) => {
+    const items = activeTxs.filter((t) => getAnoMes(t) === p);
+    const receitas = items.filter((t) => t.type === 'Receita').reduce((s, t) => s + t.amount, 0);
+    const despesas = items.filter((t) => t.type === 'Despesa').reduce((s, t) => s + t.amount, 0);
+    return { periodo: p, qtd: items.length, receitas: Number(receitas.toFixed(2)), despesas: Number(despesas.toFixed(2)) };
+  });
+
+  const scopedTxs = currentPeriod
+    ? activeTxs.filter((t) => getAnoMes(t) === currentPeriod)
+    : activeTxs.slice(0, 100);
+
+  const compactTxs = scopedTxs.map((t) => ({
     rowIndex: t.rowIndex,
     data: t.date,
-    periodo: t.anoMes,
+    periodo: getAnoMes(t),
     tipo: t.type,
     categoria: t.category,
     descricao: t.desc,
@@ -69,12 +94,17 @@ function buildSpreadsheetContext() {
     dataPagamento: t.dataPagamento || '',
   }));
 
+  const dataAtual = typeof getLocalIsoDate === 'function'
+    ? getLocalIsoDate()
+    : new Date().toLocaleDateString('sv-SE');
+
   return {
-    dataAtual: new Date().toISOString().slice(0, 10),
+    dataAtual,
     periodoSelecionado: typeof selectedPeriod !== 'undefined' ? selectedPeriod : '',
-    totalRegistros: compactTxs.length,
+    periodoDetalhado: currentPeriod,
+    totalRegistros: activeTxs.length,
     categoriasExistentes: categories,
-    periodosDisponiveis: periods,
+    resumoPorPeriodo,
     lancamentos: compactTxs,
   };
 }
@@ -171,6 +201,7 @@ async function callGeminiWithFallback(userMessage, onProgress = () => {}, audioD
           const errMsg = `${model.id} (chave #${kIdx + 1}): HTTP ${response.status} ${errText.slice(0, 120)}`;
           console.warn(`[AI] Falha: ${errMsg}`);
           errors.push(errMsg);
+          if (response.status === 404) break;
           continue;
         }
 
@@ -229,6 +260,18 @@ function toAnoMes(brDate) {
   return getCurrentAnoMes();
 }
 
+function getCicloFromBrDate(brDate) {
+  const day = parseInt(String(brDate || '').split('/')[0], 10);
+  if (!day || Number.isNaN(day)) return 'Outro';
+  return day <= 15 ? 'Dia 15' : 'Dia 30';
+}
+
+function parseAiAmount(val) {
+  if (typeof parseBRL === 'function') return parseBRL(val);
+  const num = Number(val);
+  return Number.isFinite(num) ? num : 0;
+}
+
 async function executeAiActions(actions) {
   if (!Array.isArray(actions) || actions.length === 0) return [];
   const logs = [];
@@ -236,7 +279,17 @@ async function executeAiActions(actions) {
   const createdBy = loggedEmail && loggedEmail !== 'Conectado' ? loggedEmail : '';
   const nowBr = typeof formatNowBr === 'function' ? formatNowBr() : new Date().toLocaleString('pt-BR');
 
-  for (const action of actions) {
+  // Executa updates e deactivates antes de inserts para não deslocar rowIndex durante o lote
+  const orderedActions = [
+    ...actions.filter((a) => a.type === 'update' || a.type === 'deactivate'),
+    ...actions.filter((a) => a.type === 'insert'),
+  ];
+
+  let nextInsertRow = typeof sheetLastRow === 'number' && sheetLastRow >= 2
+    ? sheetLastRow
+    : (transactions.length ? Math.max(...transactions.map((t) => t.rowIndex)) : 1);
+
+  for (const action of orderedActions) {
     if (action.type === 'insert' && action.data) {
       const d = action.data;
       const brDate = toBrDate(d.date);
@@ -244,21 +297,25 @@ async function executeAiActions(actions) {
       const tipoSheet = (d.type || '').toLowerCase().startsWith('receit') || (d.type || '').toLowerCase().startsWith('entrad')
         ? 'Entrada'
         : 'Saída';
-      const amountNum = Number(d.amount) || 0;
+      const amountNum = parseAiAmount(d.amount);
       const status = d.status || 'Pendente';
-      const dataPag = status.toLowerCase() === 'pago' ? brDate : '';
-      const uuid = crypto.randomUUID ? crypto.randomUUID() : `ai-${Date.now()}`;
+      const isSettledStatus = ['pago', 'recebido'].includes(String(status).trim().toLowerCase());
+      const dataPag = isSettledStatus ? brDate : '';
+      const valOrig = amountNum;
+      const valFinal = isSettledStatus ? amountNum : '';
+      const ciclo = d.ciclo || getCicloFromBrDate(brDate);
+      const uuid = crypto.randomUUID ? crypto.randomUUID() : `ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
       const row = [
         uuid,
         brDate,
         anoMes,
-        d.ciclo || 'Outro',
+        ciclo,
         tipoSheet,
         d.category || tipoSheet,
         d.desc || d.category || 'Lançamento IA',
-        amountNum,
-        amountNum,
+        valOrig,
+        valFinal,
         0,
         status,
         d.obs || '',
@@ -271,39 +328,40 @@ async function executeAiActions(actions) {
         createdBy,
       ];
 
-      // Insere uma linha dentro da tabela (antes da última linha) para o Sheets expandir a tabela automaticamente
-      const lastRow = transactions.length
-        ? Math.max(...transactions.map((t) => t.rowIndex))
-        : 2;
+      const hasDataRows = nextInsertRow >= 2;
+      const targetRow = hasDataRows ? nextInsertRow : 2;
 
-      await sheetsFetch(
-        `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            requests: [
-              {
-                insertDimension: {
-                  range: {
-                    sheetId: SHEET_GID,
-                    dimension: 'ROWS',
-                    startIndex: lastRow - 1,
-                    endIndex: lastRow,
+      if (hasDataRows) {
+        await sheetsFetch(
+          `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              requests: [
+                {
+                  insertDimension: {
+                    range: {
+                      sheetId: SHEET_GID,
+                      dimension: 'ROWS',
+                      startIndex: targetRow - 1,
+                      endIndex: targetRow,
+                    },
+                    inheritFromBefore: true,
                   },
-                  inheritFromBefore: true,
                 },
-              },
-            ],
-          }),
-        }
-      );
+              ],
+            }),
+          }
+        );
+      }
 
-      const range = encodeURIComponent(`${SHEET_NAME}!A${lastRow}:S${lastRow}`);
+      const range = encodeURIComponent(`${SHEET_NAME}!A${targetRow}:S${targetRow}`);
       await sheetsFetch(
         `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
         { method: 'PUT', body: JSON.stringify({ values: [row] }) }
       );
-      logs.push(`Inserido: ${d.desc} (R$ ${amountNum.toFixed(2)})`);
+      nextInsertRow = targetRow + 1;
+      logs.push(`Inserido: ${d.desc || d.category || 'Lançamento IA'} (R$ ${amountNum.toFixed(2)})`);
     } else if (action.type === 'update' && action.rowIndex && action.data) {
       const existing = transactions.find((t) => t.rowIndex === Number(action.rowIndex));
       if (!existing) continue;
@@ -311,17 +369,21 @@ async function executeAiActions(actions) {
       const d = action.data;
       const brDate = d.date ? toBrDate(d.date) : existing.date;
       const anoMes = toAnoMes(brDate);
+      const ciclo = d.ciclo || (d.date ? getCicloFromBrDate(brDate) : (existing.ciclo || getCicloFromBrDate(brDate)));
       const tipoRaw = d.type || existing.type;
       const tipoSheet = tipoRaw.toLowerCase().startsWith('receit') || tipoRaw.toLowerCase().startsWith('entrad')
         ? 'Entrada'
         : 'Saída';
-      const amountNum = d.amount !== undefined ? Number(d.amount) : existing.amount;
+      const amountNum = d.amount !== undefined ? parseAiAmount(d.amount) : existing.amount;
       const status = d.status !== undefined ? d.status : existing.status;
-      const dataPag = status.toLowerCase() === 'pago' ? (existing.dataPagamento || brDate) : '';
+      const isSettledStatus = ['pago', 'recebido'].includes(String(status || '').trim().toLowerCase());
+      const dataPag = isSettledStatus ? (existing.dataPagamento || brDate) : '';
+      const valOrig = isSettledStatus && existing.valOrig > 0 ? existing.valOrig : amountNum;
+      const valFinal = isSettledStatus ? amountNum : '';
 
       const updates = [
-        { range: `${SHEET_NAME}!B${existing.rowIndex}:C${existing.rowIndex}`, values: [[brDate, anoMes]] },
-        { range: `${SHEET_NAME}!E${existing.rowIndex}:I${existing.rowIndex}`, values: [[tipoSheet, d.category ?? existing.category, d.desc ?? existing.desc, amountNum, amountNum]] },
+        { range: `${SHEET_NAME}!B${existing.rowIndex}:D${existing.rowIndex}`, values: [[brDate, anoMes, ciclo]] },
+        { range: `${SHEET_NAME}!E${existing.rowIndex}:I${existing.rowIndex}`, values: [[tipoSheet, d.category ?? existing.category, d.desc ?? existing.desc, valOrig, valFinal]] },
         { range: `${SHEET_NAME}!K${existing.rowIndex}:O${existing.rowIndex}`, values: [[status, d.obs ?? existing.obs, (d.gastoFixo ?? existing.gastoFixo) ? 'TRUE' : 'FALSE', dataPag, (d.recorrencia ?? existing.recorrencia) ? 'TRUE' : 'FALSE']] },
         { range: `${SHEET_NAME}!R${existing.rowIndex}`, values: [[nowBr]] },
       ];
@@ -336,6 +398,9 @@ async function executeAiActions(actions) {
       logs.push(`Atualizado linha ${existing.rowIndex}: ${d.desc ?? existing.desc}`);
     } else if (action.type === 'deactivate' && action.rowIndex) {
       const rowIdx = Number(action.rowIndex);
+      const existing = transactions.find((t) => t.rowIndex === rowIdx);
+      if (!existing || rowIdx < 2) continue;
+
       await sheetsFetch(
         `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
         {
@@ -405,7 +470,6 @@ function initAiChat() {
 async function processAiRequest(displayText, promptText, audioData = null) {
     if (aiIsProcessing) return;
     appendAiMessage(displayText, 'user');
-    aiChatHistory.push({ role: 'user', text: displayText });
 
     aiIsProcessing = true;
     if (sendBtn) sendBtn.disabled = true;
@@ -426,6 +490,11 @@ async function processAiRequest(displayText, promptText, audioData = null) {
 
       const replyText = parsed.reply || 'Pronto!';
       if (loadingEl) loadingEl.textContent = replyText;
+
+      const userHistoryText = audioData
+        ? (parsed.transcript ? `[Áudio]: ${parsed.transcript}` : `[Áudio respondido]: ${replyText}`)
+        : displayText;
+      aiChatHistory.push({ role: 'user', text: userHistoryText });
       aiChatHistory.push({ role: 'model', text: replyText });
 
       if (Array.isArray(parsed.actions) && parsed.actions.length > 0) {
@@ -448,14 +517,18 @@ async function processAiRequest(displayText, promptText, audioData = null) {
   }
 
   if (micBtn && navigator.mediaDevices?.getUserMedia) {
+    let recordingStartTime = 0;
     const startRecording = async (e) => {
       e.preventDefault();
       if (aiIsProcessing || isRecording) return;
       try {
+        micBtn.setPointerCapture?.(e.pointerId);
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
-        mediaRecorder = new MediaRecorder(stream, { mimeType });
+        const mimeType = ['audio/webm', 'audio/mp4', 'audio/ogg'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
+        mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
+        const activeMimeType = mediaRecorder.mimeType || mimeType || 'audio/webm';
         audioChunks = [];
+        recordingStartTime = Date.now();
 
         mediaRecorder.ondataavailable = (ev) => {
           if (ev.data.size > 0) audioChunks.push(ev.data);
@@ -463,12 +536,13 @@ async function processAiRequest(displayText, promptText, audioData = null) {
 
         mediaRecorder.onstop = () => {
           stream.getTracks().forEach((t) => t.stop());
-          if (audioChunks.length === 0) return;
-          const blob = new Blob(audioChunks, { type: mimeType });
+          const durationMs = Date.now() - recordingStartTime;
+          if (audioChunks.length === 0 || durationMs < 400) return;
+          const blob = new Blob(audioChunks, { type: activeMimeType });
           const reader = new FileReader();
           reader.onloadend = () => {
             const base64 = String(reader.result).split(',')[1];
-            processAiRequest('🎤 Áudio enviado', '', { mimeType, base64 });
+            processAiRequest('🎤 Áudio enviado', '', { mimeType: activeMimeType, base64 });
           };
           reader.readAsDataURL(blob);
         };
@@ -495,7 +569,6 @@ async function processAiRequest(displayText, promptText, audioData = null) {
     micBtn.addEventListener('pointerdown', startRecording);
     micBtn.addEventListener('pointerup', stopRecording);
     micBtn.addEventListener('pointercancel', stopRecording);
-    micBtn.addEventListener('pointerleave', stopRecording);
     micBtn.addEventListener('contextmenu', (e) => e.preventDefault());
   } else if (micBtn) {
     micBtn.style.display = 'none';
@@ -661,4 +734,4 @@ function initApiKeyModal() {
   });
 }
 
-document.addEventListener('DOMContentLoaded', () => { initApiKeyModal(); updateAiTabVisibility(); });
+document.addEventListener('DOMContentLoaded', () => { initApiKeyModal(); });

@@ -7,6 +7,8 @@
 ## 🌟 Principais Funcionalidades
 
 ### 📊 Painel Financeiro (Dashboard)
+- **Perfil e Menu do Usuário:** Nome do usuário exibido no topo com avatar clicável contendo menu dropdown para navegação e logout rápido.
+- **Botão Flutuante de Ação (FAB):** Adicione novos lançamentos a qualquer momento através do botão flutuante `+` fixado no canto inferior direito.
 - **Visão Geral Instantânea:** Acompanhe o total de entradas (receitas), saídas (despesas) e o saldo atual do período selecionado.
 - **Gráficos Interativos:**
   - **Indicador de Economia:** Gráfico em anel exibindo a porcentagem de renda poupada no mês.
@@ -29,7 +31,8 @@
 - **Edição e Exclusão Segura:** Edite dados de lançamentos existentes ou realize exclusões de forma transparente.
 
 ### 🤖 Assistente de IA Financeiro (Gemini)
-- **Comando por Voz e Texto:** Envie mensagens de texto ou grave áudios com comandos financeiros utilizando o microfone do celular.
+- **Acesso Personalizado:** A aba da IA é habilitada dinamicamente apenas para usuários com chave de API cadastrada na aba `API_Keys` da planilha.
+- **Gravação por Long-Press (Toque Longo):** Pressione e segure o ícone do microfone para gravar áudio em tempo real e solte para enviar comandos de voz diretamente para a IA multimodal.
 - **Notificações de Conclusão:** Receba notificações no dispositivo quando a IA finalizar o processamento de ações em segundo plano.
 - **Modo Tela Ativa (Wake Lock):** A tela do dispositivo permanece ativa automaticamente durante o processamento da IA para evitar interrupções.
 - **Inserção e Alteração Inteligente:** Solicite a inserção de novos lançamentos, alteração de dados ou desativação de itens através de linguagem natural.

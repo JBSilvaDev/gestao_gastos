@@ -14,9 +14,9 @@ const CHART_COLORS = ['#f59e0b', '#8b5cf6', '#ef4444', '#3b82f6', '#ec4899', '#1
 
 let tokenClient = null;
 let accessToken = null;
-let pendingTokenResolve = null;
-let pendingTokenReject = null;
+let tokenRenewalPromise = null;
 let transactions = [];
+let sheetLastRow = 1;
 let hideValues = true;
 const getCurrentAnoMes = () => {
   const d = new Date();
@@ -89,14 +89,23 @@ function formatBRL(value) {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
+function getLocalIsoDate(d = new Date()) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
 function parseBRL(raw) {
-  if (!raw) return 0;
+  if (raw === null || raw === undefined || raw === '') return 0;
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
   const cleaned = String(raw)
     .replace(/R\$/g, '')
-    .replace(/\s+/g, '')
-    .replace(/\./g, '')
-    .replace(',', '.');
-  const num = parseFloat(cleaned);
+    .replace(/\s+/g, '');
+  const normalized = cleaned.includes(',')
+    ? cleaned.replace(/\./g, '').replace(',', '.')
+    : cleaned;
+  const num = parseFloat(normalized);
   return Number.isNaN(num) ? 0 : num;
 }
 
@@ -115,15 +124,19 @@ function setStatus(message) {
 }
 
 async function renewTokenInPlace() {
+  if (tokenRenewalPromise) return tokenRenewalPromise;
   if (!tokenClient) initGoogleAuth();
   if (!tokenClient) {
     throw new Error('Autenticação do Google indisponível para renovar a sessão.');
   }
-  return new Promise((resolve, reject) => {
-    pendingTokenResolve = resolve;
-    pendingTokenReject = reject;
+  tokenRenewalPromise = new Promise((resolve, reject) => {
+    tokenRenewalPromise._resolve = resolve;
+    tokenRenewalPromise._reject = reject;
     tokenClient.requestAccessToken({ prompt: '' });
+  }).finally(() => {
+    tokenRenewalPromise = null;
   });
+  return tokenRenewalPromise;
 }
 
 async function sheetsFetch(url, options = {}) {
@@ -223,7 +236,7 @@ function populateCategories() {
   const lastTwoMonths = new Set([fmtAnoMes(currMonthDate), fmtAnoMes(prevMonthDate)]);
 
   const recentActive = transactions.filter(
-    (t) => t.ativo && t.category && lastTwoMonths.has(t.anoMes)
+    (t) => t.ativo && t.category && lastTwoMonths.has(getTxAnoMes(t))
   );
   const source = recentActive.length
     ? recentActive
@@ -250,12 +263,18 @@ function populateCategories() {
   }
 }
 
+function getTxAnoMes(t) {
+  const match = String(t.date || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (match) return `${match[3]}-${match[2]}`;
+  return String(t.anoMes || '').trim();
+}
+
 function populatePeriods() {
   const monthKeys = new Set();
   transactions.forEach((t) => {
-    const match = String(t.date || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-    if (match) {
-      monthKeys.add(`${match[3]}-${match[2]}`); // YYYY-MM
+    const key = getTxAnoMes(t);
+    if (/^\d{4}-\d{2}$/.test(key)) {
+      monthKeys.add(key);
     }
   });
 
@@ -317,11 +336,7 @@ function populatePeriods() {
 function getPeriodTransactions() {
   if (selectedPeriod === 'Todos') return transactions;
   // selectedPeriod no formato YYYY-MM
-  const [year, month] = selectedPeriod.split('-');
-  return transactions.filter((t) => {
-    const match = String(t.date || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-    return match && match[3] === year && match[2] === month;
-  });
+  return transactions.filter((t) => getTxAnoMes(t) === selectedPeriod);
 }
 
 function isUUID(str) {
@@ -417,37 +432,8 @@ async function replicateRecurringTransactions(allTransactions) {
   if (newRows.length === 0) return false;
 
   setStatus(`Replicando ${newRows.length} recorrência(s) do mês...`);
-  const lastRow = allTransactions.length
-    ? Math.max(...allTransactions.map((t) => t.rowIndex))
-    : 2;
-
-  await sheetsFetch(
-    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        requests: [
-          {
-            insertDimension: {
-              range: {
-                sheetId: SHEET_GID,
-                dimension: 'ROWS',
-                startIndex: lastRow - 1,
-                endIndex: lastRow - 1 + newRows.length,
-              },
-              inheritFromBefore: true,
-            },
-          },
-        ],
-      }),
-    }
-  );
-
-  const range = encodeURIComponent(`${SHEET_NAME}!A${lastRow}:S${lastRow + newRows.length - 1}`);
-  await sheetsFetch(
-    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
-    { method: 'PUT', body: JSON.stringify({ values: newRows }) }
-  );
+  const hasDataRows = sheetLastRow >= 2;
+  const insertRow = hasDataRows ? sheetLastRow : 2;
 
   if (sourceRowIndices.length > 0) {
     await sheetsFetch(
@@ -465,6 +451,36 @@ async function replicateRecurringTransactions(allTransactions) {
     );
   }
 
+  if (hasDataRows) {
+    await sheetsFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          requests: [
+            {
+              insertDimension: {
+                range: {
+                  sheetId: SHEET_GID,
+                  dimension: 'ROWS',
+                  startIndex: insertRow - 1,
+                  endIndex: insertRow - 1 + newRows.length,
+                },
+                inheritFromBefore: true,
+              },
+            },
+          ],
+        }),
+      }
+    );
+  }
+
+  const range = encodeURIComponent(`${SHEET_NAME}!A${insertRow}:S${insertRow + newRows.length - 1}`);
+  await sheetsFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
+    { method: 'PUT', body: JSON.stringify({ values: newRows }) }
+  );
+
   console.log('[Recorrencia] Replicação concluída com sucesso!');
   return true;
 }
@@ -474,17 +490,18 @@ async function loadTransactions(skipReplication = false) {
   try {
     const range = encodeURIComponent(`${SHEET_NAME}!A1:S`);
     const data = await sheetsFetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}`
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`
     );
 
     const rows = data.values || [];
+    sheetLastRow = Math.max(rows.length, 1);
     const parsed = [];
 
     for (let idx = 1; idx < rows.length; idx++) {
       const row = rows[idx];
       if (!row || row.length < 8) continue;
 
-      const ativo = (row[15] || 'TRUE').trim().toUpperCase() !== 'FALSE';
+      const ativo = String(row[15] ?? 'TRUE').trim().toUpperCase() !== 'FALSE';
       if (!ativo) continue;
 
       const uuid = (row[0] || '').trim();
@@ -702,7 +719,10 @@ function renderList() {
 
   txList.innerHTML = '';
 
-  const isSettled = (t) => t.status === 'Pago' || t.status === 'Recebido';
+  const isSettled = (t) => {
+    const s = String(t.status || '').trim().toLowerCase();
+    return s === 'pago' || s === 'recebido';
+  };
   const pendingItems = filtered.filter((t) => !isSettled(t));
   const settledItems = filtered.filter((t) => isSettled(t));
 
@@ -792,6 +812,13 @@ function startEdit(tx) {
   txDate.value = toInputDate(tx.date);
   txType.value = tx.type;
   txDesc.value = tx.desc;
+  if (tx.category && ![...txCategory.options].some((o) => o.value === tx.category)) {
+    const opt = document.createElement('option');
+    opt.value = tx.category;
+    opt.textContent = tx.category;
+    const newOpt = txCategory.querySelector('option[value="__new__"]');
+    txCategory.insertBefore(opt, newOpt || null);
+  }
   txCategory.value = tx.category;
   txCategoryNew.classList.add('hidden');
   txCategoryNew.required = false;
@@ -811,7 +838,7 @@ function resetForm() {
   txRowIndex.dataset.uuid = '';
   txRowIndex.dataset.createdAt = '';
   txRowIndex.dataset.createdBy = '';
-  txDate.value = new Date().toISOString().split('T')[0];
+  txDate.value = getLocalIsoDate();
   txCategoryNew.classList.add('hidden');
   txCategoryNew.required = false;
   toggleFixedVisibility();
@@ -831,6 +858,10 @@ async function saveTransaction(e) {
   const ciclo = day <= 15 ? 'Dia 15' : 'Dia 30';
   const tipoPlanilha = txType.value === 'Receita' ? 'Entrada' : 'Saída';
   const amountVal = parseBRL(txAmount.value);
+  if (amountVal <= 0) {
+    setStatus('Informe um valor maior que zero.');
+    return;
+  }
   const nowBr = formatNowBr();
   const uuid = txRowIndex.dataset.uuid || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
   const createdAt = txRowIndex.dataset.createdAt || nowBr;
@@ -839,6 +870,10 @@ async function saveTransaction(e) {
   const rowIdx = Number(txRowIndex.value);
   const existingTx = rowIdx ? transactions.find((t) => t.rowIndex === rowIdx) : null;
   const status = existingTx ? existingTx.status : 'Pendente';
+  const settled = ['pago', 'recebido'].includes(String(status || '').trim().toLowerCase());
+  const valOrig = existingTx && settled && existingTx.valOrig > 0 ? existingTx.valOrig : amountVal;
+  const valFinal = settled ? amountVal : '';
+  const dataPagamento = existingTx ? (existingTx.dataPagamento || '') : '';
 
   const gastoFixo = txFixed.checked ? 'TRUE' : 'FALSE';
   const recorrencia = txRecurring.checked ? 'TRUE' : 'FALSE';
@@ -851,13 +886,13 @@ async function saveTransaction(e) {
     tipoPlanilha,
     categoryValue,
     txDesc.value.trim(),
-    amountVal,
-    amountVal,
+    valOrig,
+    valFinal,
     0,
     status,
     txObs.value.trim(),
     gastoFixo,
-    '',
+    dataPagamento,
     recorrencia,
     'TRUE',
     createdAt,
@@ -948,7 +983,7 @@ function informPayment(tx) {
   paymentModalDesc.textContent = `${tx.desc} (${tx.category})`;
   paymentModalOrig.textContent = `Valor original: ${formatBRL(tx.valOrig)}`;
 
-  const todayIso = new Date().toISOString().slice(0, 10);
+  const todayIso = getLocalIsoDate();
   paymentDateInput.value = tx.dataPagamento ? toInputDate(tx.dataPagamento) : todayIso;
 
   if (tx.gastoFixo) {
@@ -1074,11 +1109,8 @@ function initGoogleAuth() {
     include_granted_scopes: true,
     callback: async (tokenResponse) => {
       if (tokenResponse.error) {
-        if (pendingTokenReject) {
-          const rej = pendingTokenReject;
-          pendingTokenResolve = null;
-          pendingTokenReject = null;
-          rej(new Error(`Sessão expirada: ${tokenResponse.error}`));
+        if (tokenRenewalPromise?._reject) {
+          tokenRenewalPromise._reject(new Error(`Sessão expirada: ${tokenResponse.error}`));
           return;
         }
         showLoginError(`Erro na autenticação: ${tokenResponse.error}`);
@@ -1092,11 +1124,8 @@ function initGoogleAuth() {
       localStorage.setItem(STORAGE_TOKEN_KEY, accessToken);
       localStorage.setItem(STORAGE_EXPIRES_KEY, String(expiresAt));
 
-      if (pendingTokenResolve) {
-        const res = pendingTokenResolve;
-        pendingTokenResolve = null;
-        pendingTokenReject = null;
-        res(accessToken);
+      if (tokenRenewalPromise?._resolve) {
+        tokenRenewalPromise._resolve(accessToken);
         return;
       }
 
@@ -1126,7 +1155,14 @@ btnLogout.addEventListener('click', () => {
     google.accounts.oauth2.revoke(accessToken);
   }
   accessToken = null;
+  tokenRenewalPromise = null;
   transactions = [];
+  sheetLastRow = 1;
+  if (savingsChart) { savingsChart.destroy(); savingsChart = null; }
+  if (periodsChart) { periodsChart.destroy(); periodsChart = null; }
+  if (expensesChart) { expensesChart.destroy(); expensesChart = null; }
+  if (typeof resetAiChat === 'function') resetAiChat();
+  document.getElementById('nav-btn-ai')?.classList.add('hidden');
   localStorage.removeItem(STORAGE_TOKEN_KEY);
   localStorage.removeItem(STORAGE_EXPIRES_KEY);
   localStorage.removeItem(STORAGE_EMAIL_KEY);
@@ -1138,7 +1174,7 @@ btnLogout.addEventListener('click', () => {
   loginScreen.classList.remove('hidden');
 });
 
-btnRefresh.addEventListener('click', loadTransactions);
+btnRefresh.addEventListener('click', () => loadTransactions());
 const EYE_OPEN_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const EYE_CLOSED_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
 
@@ -1203,6 +1239,7 @@ window.addEventListener('load', async () => {
     appScreen.classList.remove('hidden');
     switchTab('dashboard');
     await loadTransactions();
+    if (typeof updateAiTabVisibility === 'function') updateAiTabVisibility();
   }
 });
 
