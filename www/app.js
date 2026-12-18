@@ -689,16 +689,28 @@ function renderList() {
           ${tx.type === 'Receita' ? '+' : '-'} ${formatBRL(tx.amount)}
         </span>
         <div class="tx-actions">
-          <button type="button" class="btn-ghost btn-sm" data-action="pay">${tx.type === 'Receita' ? 'Registrar' : 'Pagar'}</button>
+          ${
+            isSettled(tx)
+              ? `<button type="button" class="btn-ghost btn-sm" data-action="revert">Reverter</button>`
+              : `<button type="button" class="btn-ghost btn-sm" data-action="pay">${tx.type === 'Receita' ? 'Registrar' : 'Pagar'}</button>`
+          }
           <button type="button" class="btn-ghost btn-sm" data-action="edit">Editar</button>
-          <button type="button" class="btn-ghost btn-sm" data-action="delete">Excluir</button>
+          ${
+            isSettled(tx)
+              ? ''
+              : `<button type="button" class="btn-ghost btn-sm" data-action="delete">Excluir</button>`
+          }
         </div>
       </div>
     `;
 
-      li.querySelector('[data-action="pay"]').addEventListener('click', () => informPayment(tx));
+      const payBtn = li.querySelector('[data-action="pay"]');
+      if (payBtn) payBtn.addEventListener('click', () => informPayment(tx));
+      const revertBtn = li.querySelector('[data-action="revert"]');
+      if (revertBtn) revertBtn.addEventListener('click', () => revertPayment(tx));
       li.querySelector('[data-action="edit"]').addEventListener('click', () => startEdit(tx));
-      li.querySelector('[data-action="delete"]').addEventListener('click', () => deleteTransaction(tx.rowIndex));
+      const deleteBtn = li.querySelector('[data-action="delete"]');
+      if (deleteBtn) deleteBtn.addEventListener('click', () => deleteTransaction(tx.rowIndex));
       txList.appendChild(li);
     });
   };
@@ -960,6 +972,30 @@ paymentForm.addEventListener('submit', async (e) => {
     setStatus(`Erro ao registrar: ${err.message}`);
   }
 });
+
+async function revertPayment(tx) {
+  setStatus('Revertendo pagamento...');
+  try {
+    await sheetsFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          valueInputOption: 'USER_ENTERED',
+          data: [
+            { range: `${SHEET_NAME}!I${tx.rowIndex}`, values: [['']] },
+            { range: `${SHEET_NAME}!K${tx.rowIndex}`, values: [['Pendente']] },
+            { range: `${SHEET_NAME}!N${tx.rowIndex}`, values: [['']] },
+            { range: `${SHEET_NAME}!R${tx.rowIndex}`, values: [[formatNowBr()]] },
+          ],
+        }),
+      }
+    );
+    await loadTransactions(true);
+  } catch (err) {
+    setStatus(`Erro ao reverter: ${err.message}`);
+  }
+}
 
 async function deleteTransaction(rowIndex) {
   if (!confirm('Deseja excluir este lançamento?')) return;
