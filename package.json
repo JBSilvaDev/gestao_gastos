@@ -1,6 +1,6 @@
 {
   "name": "gestao-gastos",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Aplicativo gestor de gastos com Capacitor",
   "main": "www/app.js",
   "scripts": {

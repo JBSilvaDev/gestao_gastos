@@ -36,6 +36,12 @@ jobs:
       - name: Build web assets
         run: npm run build
 
+      - name: Generate Android App Icons from SVG
+        run: |
+          mkdir -p assets
+          npx -y @resvg/resvg-js-cli www/icon.svg assets/icon-only.png -w 1024 -h 1024
+          npx -y @capacitor/assets generate --android
+
       - name: Sync Capacitor Android
         run: npx cap sync android
 
