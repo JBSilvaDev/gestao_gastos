@@ -849,7 +849,6 @@ function renderList() {
           ${tx.type === 'Receita' ? '+' : '-'} ${formatBRL(tx.amount)}
         </span>
         <div class="tx-actions">
-          <button type="button" class="btn-ghost btn-sm" data-action="view">Visualizar</button>
           ${
             isSettled(tx)
               ? `<button type="button" class="btn-ghost btn-sm" data-action="revert">Reverter</button>`
@@ -865,7 +864,11 @@ function renderList() {
       </div>
     `;
 
-      li.querySelector('[data-action="view"]').addEventListener('click', () => viewTransaction(tx));
+      li.style.cursor = 'pointer';
+      li.addEventListener('click', (e) => {
+        if (e.target.closest('button')) return;
+        viewTransaction(tx);
+      });
       const payBtn = li.querySelector('[data-action="pay"]');
       if (payBtn) payBtn.addEventListener('click', () => informPayment(tx));
       const revertBtn = li.querySelector('[data-action="revert"]');
@@ -1134,16 +1137,21 @@ async function saveTransaction(e) {
     }
   }
   const dataPagamento = existingTx ? (existingTx.dataPagamento || '') : '';
+  const now = new Date();
+  const commentDdMm = `${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}`;
+  const datedObs = obsRaw
+    ? (/\(\d{2}\/\d{2}\)/.test(obsRaw) ? obsRaw : `${obsRaw} (${commentDdMm})`)
+    : '';
   let finalObs;
   if (existingTx) {
     const prevObs = (existingTx.obs || '').trim();
-    if (prevObs && obsRaw) {
-      finalObs = `${prevObs} | ${obsRaw}`;
+    if (prevObs && datedObs) {
+      finalObs = `${prevObs} | ${datedObs}`;
     } else {
-      finalObs = obsRaw || prevObs;
+      finalObs = datedObs || prevObs;
     }
   } else {
-    finalObs = isCardMode ? appendCardObs('', obsRaw, amountVal) : obsRaw;
+    finalObs = isCardMode ? appendCardObs('', obsRaw, amountVal) : datedObs;
   }
 
   const gastoFixo = txFixed.checked ? 'TRUE' : 'FALSE';
