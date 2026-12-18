@@ -244,7 +244,7 @@ async function callGeminiWithFallback(userMessage, onProgress = () => {}, audioD
   throw new Error('Não foi possível obter resposta dos modelos de IA no momento. Tente novamente em alguns instantes.');
 }
 
-function toBrDate(dateStr) {
+function normalizeAiBrDate(dateStr) {
   if (!dateStr) {
     const d = new Date();
     return `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}/${d.getFullYear()}`;
@@ -295,7 +295,7 @@ async function executeAiActions(actions) {
   for (const action of orderedActions) {
     if (action.type === 'insert' && action.data) {
       const d = action.data;
-      const brDate = toBrDate(d.date);
+      const brDate = normalizeAiBrDate(d.date);
       const anoMes = toAnoMes(brDate);
       const tipoSheet = (d.type || '').toLowerCase().startsWith('receit') || (d.type || '').toLowerCase().startsWith('entrad')
         ? 'Entrada'
@@ -370,7 +370,7 @@ async function executeAiActions(actions) {
       if (!existing) continue;
 
       const d = action.data;
-      const brDate = d.date ? toBrDate(d.date) : existing.date;
+      const brDate = d.date ? normalizeAiBrDate(d.date) : existing.date;
       const anoMes = toAnoMes(brDate);
       const ciclo = d.ciclo || (d.date ? getCicloFromBrDate(brDate) : (existing.ciclo || getCicloFromBrDate(brDate)));
       const tipoRaw = d.type || existing.type;
@@ -452,26 +452,26 @@ function initAiChat() {
   let audioChunks = [];
   let isRecording = false;
 
-  async function notifyActionFinished(actionText) {
-    try {
-      if (window.Capacitor?.Plugins?.LocalNotifications) {
-        await window.Capacitor.Plugins.LocalNotifications.schedule({
-          notifications: [{ id: Math.floor(Date.now() % 100000), title: 'Gestão de Gastos', body: actionText }]
-        });
-        return;
-      }
-      if (typeof window.Notification === 'function' && 'permission' in window.Notification) {
-        if (Notification.permission === 'default') {
-          await Notification.requestPermission();
-        }
-        if (Notification.permission === 'granted') {
-          new Notification('Gestão de Gastos', { body: actionText });
-        }
-      }
-    } catch (err) {
-      console.warn('[AI] Não foi possível exibir notificação:', err);
+async function notifyActionFinished(actionText) {
+  try {
+    if (window.Capacitor?.Plugins?.LocalNotifications) {
+      await window.Capacitor.Plugins.LocalNotifications.schedule({
+        notifications: [{ id: Math.floor(Date.now() % 100000), title: 'Gestão de Gastos', body: actionText }]
+      });
+      return;
     }
+    if (typeof window.Notification === 'function' && 'permission' in window.Notification) {
+      if (Notification.permission === 'default') {
+        await Notification.requestPermission();
+      }
+      if (Notification.permission === 'granted') {
+        new Notification('Gestão de Gastos', { body: actionText });
+      }
+    }
+  } catch (err) {
+    console.warn('[AI] Não foi possível exibir notificação:', err);
   }
+}
 async function processAiRequest(displayText, promptText, audioData = null) {
     if (aiIsProcessing) return;
     appendAiMessage(displayText, 'user');
@@ -610,7 +610,6 @@ async function processAiRequest(displayText, promptText, audioData = null) {
     if (!text) return;
 
     input.value = '';
-    input.style.height = 'auto';
     input.style.height = 'auto';
     await processAiRequest(text, text);
   });

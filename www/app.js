@@ -197,28 +197,6 @@ async function fetchUserEmail(token) {
   return data.email || '';
 }
 
-const PT_MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
-
-function isInCurrentOrPreviousMonth(periodLabel) {
-  const str = String(periodLabel || '').trim();
-  const now = new Date();
-  const currM = now.getMonth() + 1;
-  const currY = now.getFullYear();
-  const prevDate = new Date(currY, now.getMonth() - 1, 1);
-  const prevM = prevDate.getMonth() + 1;
-  const prevY = prevDate.getFullYear();
-
-  const match = str.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
-  if (match) {
-    const m = parseInt(match[2], 10);
-    const y = parseInt(match[3], 10);
-    return (m === currM && y === currY) || (m === prevM && y === prevY);
-  }
-
-  const lower = str.toLowerCase();
-  return lower.includes(PT_MONTHS[currM - 1]) || lower.includes(PT_MONTHS[prevM - 1]);
-}
-
 const PT_MONTH_NAMES = [
   'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
@@ -353,10 +331,6 @@ function getPeriodTransactions() {
   return transactions.filter((t) => getTxAnoMes(t) === selectedPeriod);
 }
 
-function isUUID(str) {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(str || '').trim());
-}
-
 function isSheetTrue(val) {
   const normalized = String(val || '').trim().toUpperCase();
   return normalized === 'TRUE' || normalized === 'VERDADEIRO';
@@ -368,10 +342,6 @@ async function replicateRecurringTransactions(allTransactions) {
     dia: now.getDate(),
     totalTransacoes: allTransactions.length,
   });
-  if (now.getDate() < 1) {
-    console.log('[Recorrencia] Dia menor que 1, abortando.');
-    return false;
-  }
 
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, '0');

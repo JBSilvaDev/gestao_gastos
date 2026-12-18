@@ -49,7 +49,7 @@ flowchart TD
 
 A aplicação utiliza duas abas do Google Sheets como banco de dados:
 
-### 3.1. Aba `Base_Dados` (Lançamentos Finanaceiros)
+### 3.1. Aba `Base_Dados` (Lançamentos Financeiros)
 As colunas (A a S) seguem o seguinte esquema:
 
 | Coluna | Campo | Tipo | Descrição / Regras |
@@ -139,7 +139,8 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
 - `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: mantém a aplicação ativa em segundo plano mesmo sob economia de bateria do sistema.
 - `POST_NOTIFICATIONS`: envio de notificações de conclusão de ações financeiras da IA.
 - `RECORD_AUDIO`: captura de voz do microfone concedida nativamente via `WebChromeClient.onPermissionRequest` no `MainActivity.java`.
-- `WebChromeClient.onCreateWindow`: roteamento de popups de autenticação do Google Identity Services (GIS) no WebView.
+- `EdgeToEdge.enable(this)` no `MainActivity.java`: estende a WebView sob as barras do sistema (combinado com `env(safe-area-inset-*)` no CSS).
+- `WebChromeClient.onPermissionRequest`: concessão nativa de `RESOURCE_AUDIO_CAPTURE` no `MainActivity.java` quando `RECORD_AUDIO` está autorizado.
 
 ### Testes Unitários e Instrumentados
 - Pacote de testes atualizado para `com.gestaogastos.app`:
@@ -148,8 +149,8 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
 
 ### Credenciais OAuth & Google Sheets
 - **Client ID Google OAuth**: configurado na constante `GOOGLE_CLIENT_ID` em `www/app.js`.
-- **ID da Planilha**: configurado em `SPREADSHEET_ID` em `www/app.js`.
-- **Escopos Utilizados**: `https://www.googleapis.com/auth/spreadsheets` e `https://www.googleapis.com/auth/userinfo.email`.
+- **ID e GID da Planilha**: configurados em `SPREADSHEET_ID`, `SHEET_NAME = 'Base_Dados'` e `SHEET_GID = 1001` (acoplado ao `sheetId` numérico da aba `Base_Dados` para chamadas `insertDimension`) em `www/app.js`.
+- **Escopos Utilizados**: `https://www.googleapis.com/auth/spreadsheets`, `https://www.googleapis.com/auth/userinfo.email` e `https://www.googleapis.com/auth/userinfo.profile`.
 
 ---
 

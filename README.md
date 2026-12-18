@@ -7,7 +7,7 @@
 ## 🌟 Principais Funcionalidades
 
 ### 📊 Painel Financeiro (Dashboard)
-- **Perfil e Menu do Usuário:** Nome do usuário exibido no topo com avatar clicável contendo menu dropdown para navegação e logout rápido.
+- **Perfil e Menu do Usuário:** Nome do usuário exibido no topo com avatar clicável contendo menu dropdown para incluir chave de API da IA e realizar logout rápido.
 - **Botão Flutuante de Ação (FAB):** Adicione novos lançamentos a qualquer momento através do botão flutuante `+` fixado no canto inferior direito.
 - **Visão Geral Instantânea:** Acompanhe o total de entradas (receitas), saídas (despesas) e o saldo atual do período selecionado.
 - **Gráficos Interativos:**
@@ -23,7 +23,7 @@
 - **Gastos Fixos e Recorrência Automática:**
   - Marque lançamentos como **Gastos Fixos** para preservar o valor previsto ao quitar.
   - Ative a **Recorrência Mensal** para que o sistema replique automaticamente os lançamentos frequentes no início de cada novo mês.
-- **Ordenação Cronológica:** Lançamentos ordenados dos mais recentes para os mais antigos.
+- **Ordenação por Cadastro:** Lançamentos ordenados dos cadastros mais recentes para os mais antigos.
 
 ### 💳 Quitação e Pagamentos
 - **Modal Personalizado de Pagamento:** Ao quitar uma pendência, informe a data real do pagamento/recebimento e ajuste o valor final se houver variações.

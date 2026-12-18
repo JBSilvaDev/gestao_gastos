@@ -545,6 +545,12 @@ body {
   font-weight: 600;
 }
 
+.list-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .tx-actions {
   display: flex;
   gap: 6px;
@@ -636,10 +642,6 @@ body {
   z-index: 1000;
 }
 
-.modal-overlay.hidden {
-  display: none;
-}
-
 .modal-card {
   width: 100%;
   max-width: 380px;
@@ -666,10 +668,6 @@ body {
   margin: 4px 0 0;
   font-size: 0.85rem;
   color: #ef4444;
-}
-
-.modal-error.hidden {
-  display: none;
 }
 
 .modal-actions {
@@ -806,11 +804,6 @@ body {
   padding: 0 18px;
   border-radius: 14px;
   flex-shrink: 0;
-}
-
-.btn-sm {
-  padding: 6px 10px;
-  font-size: 0.8rem;
 }
 
 .ai-chat-form textarea::-webkit-scrollbar {
