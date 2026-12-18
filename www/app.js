@@ -671,7 +671,7 @@ function renderList() {
           ${tx.type === 'Receita' ? '+' : '-'} ${formatBRL(tx.amount)}
         </span>
         <div class="tx-actions">
-          <button type="button" class="btn-ghost btn-sm" data-action="pay">Pagar</button>
+          <button type="button" class="btn-ghost btn-sm" data-action="pay">${tx.type === 'Receita' ? 'Registrar' : 'Pagar'}</button>
           <button type="button" class="btn-ghost btn-sm" data-action="edit">Editar</button>
           <button type="button" class="btn-ghost btn-sm" data-action="delete">Excluir</button>
         </div>
@@ -835,34 +835,82 @@ async function saveTransaction(e) {
   }
 }
 
-async function informPayment(tx) {
-  const todayBr = formatNowBr().slice(0, 10);
-  const paymentDateInput = prompt('Data do pagamento (DD/MM/AAAA):', tx.dataPagamento || todayBr);
-  if (paymentDateInput === null) return;
-  const paymentDateBr = paymentDateInput.trim();
-  if (!paymentDateBr) {
-    alert('Informe uma data de pagamento válida.');
+const paymentModal = document.getElementById('payment-modal');
+const paymentModalTitle = document.getElementById('payment-modal-title');
+const paymentModalDesc = document.getElementById('payment-modal-desc');
+const paymentForm = document.getElementById('payment-form');
+const paymentDateInput = document.getElementById('payment-date');
+const paymentAmountGroup = document.getElementById('payment-amount-group');
+const paymentAmountInput = document.getElementById('payment-amount');
+const paymentError = document.getElementById('payment-error');
+const paymentCancelBtn = document.getElementById('payment-cancel-btn');
+
+let activePaymentTx = null;
+
+function closePaymentModal() {
+  activePaymentTx = null;
+  paymentModal.classList.add('hidden');
+  paymentError.classList.add('hidden');
+  paymentError.textContent = '';
+}
+
+paymentCancelBtn.addEventListener('click', closePaymentModal);
+paymentModal.addEventListener('click', (e) => {
+  if (e.target === paymentModal) closePaymentModal();
+});
+
+function informPayment(tx) {
+  activePaymentTx = tx;
+  const isIncome = tx.type === 'Receita';
+  paymentModalTitle.textContent = isIncome ? 'Registrar Recebimento' : 'Informar Pagamento';
+  paymentModalDesc.textContent = `${tx.desc} (${tx.category})`;
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  paymentDateInput.value = tx.dataPagamento ? toInputDate(tx.dataPagamento) : todayIso;
+
+  if (tx.gastoFixo) {
+    paymentAmountGroup.classList.add('hidden');
+    paymentAmountInput.required = false;
+    paymentAmountInput.value = '';
+  } else {
+    paymentAmountGroup.classList.remove('hidden');
+    paymentAmountInput.required = true;
+    paymentAmountInput.value = '';
+  }
+
+  paymentError.classList.add('hidden');
+  paymentModal.classList.remove('hidden');
+}
+
+paymentForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  if (!activePaymentTx) return;
+
+  const tx = activePaymentTx;
+  const isoDate = paymentDateInput.value;
+  if (!isoDate) {
+    paymentError.textContent = 'Informe uma data válida.';
+    paymentError.classList.remove('hidden');
     return;
   }
+  const paymentDateBr = toBrDate(isoDate);
 
   let valorFinal;
   if (tx.gastoFixo) {
     valorFinal = tx.valOrig;
   } else {
-    while (true) {
-      const valInput = prompt('Gasto não fixo: informe o Valor Final pago (obrigatório):', '');
-      if (valInput === null) return;
-      const parsed = parseBRL(valInput.trim());
-      if (parsed > 0) {
-        valorFinal = parsed;
-        break;
-      }
-      alert('Valor Final é obrigatório para gastos não fixos. Informe um valor maior que zero.');
+    const parsed = parseFloat(paymentAmountInput.value);
+    if (!Number.isFinite(parsed) || parsed <= 0) {
+      paymentError.textContent = 'Valor Final é obrigatório e deve ser maior que zero.';
+      paymentError.classList.remove('hidden');
+      return;
     }
+    valorFinal = parsed;
   }
 
   const status = tx.type === 'Receita' ? 'Recebido' : 'Pago';
-  setStatus('Registrando pagamento...');
+  closePaymentModal();
+  setStatus('Registrando...');
   try {
     await sheetsFetch(
       `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
@@ -881,9 +929,9 @@ async function informPayment(tx) {
     );
     await loadTransactions(true);
   } catch (err) {
-    setStatus(`Erro ao registrar pagamento: ${err.message}`);
+    setStatus(`Erro ao registrar: ${err.message}`);
   }
-}
+});
 
 async function deleteTransaction(rowIndex) {
   if (!confirm('Deseja excluir este lançamento?')) return;

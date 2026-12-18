@@ -191,6 +191,28 @@
     </nav>
   </div>
 
+  <div id="payment-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="payment-modal-title">
+    <div class="modal-card">
+      <h3 id="payment-modal-title">Informar Pagamento</h3>
+      <p id="payment-modal-desc" class="modal-subtitle"></p>
+      <form id="payment-form" class="tx-form">
+        <div class="form-group">
+          <label for="payment-date">Data</label>
+          <input type="date" id="payment-date" required />
+        </div>
+        <div class="form-group" id="payment-amount-group">
+          <label for="payment-amount">Valor Final (R$)</label>
+          <input type="number" id="payment-amount" step="0.01" min="0.01" placeholder="0,00" />
+        </div>
+        <p id="payment-error" class="modal-error hidden"></p>
+        <div class="modal-actions">
+          <button type="button" id="payment-cancel-btn" class="btn-ghost">Cancelar</button>
+          <button type="submit" id="payment-confirm-btn" class="btn-primary">Confirmar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script src="app.js?v=2"></script>
 </body>
 </html>
