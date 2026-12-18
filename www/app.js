@@ -148,6 +148,12 @@ function setStatus(message) {
 
 async function renewTokenInPlace() {
   if (tokenRenewalPromise) return tokenRenewalPromise;
+  if (window.Capacitor?.isNativePlatform?.()) {
+    tokenRenewalPromise = loginWithNativeGoogle(true).finally(() => {
+      tokenRenewalPromise = null;
+    });
+    return tokenRenewalPromise;
+  }
   if (!tokenClient) initGoogleAuth();
   if (!tokenClient) {
     throw new Error('Autenticação do Google indisponível para renovar a sessão.');
@@ -1345,7 +1351,70 @@ async function deleteTransaction(rowIndex) {
   }
 }
 
+let nativeGoogleInitialized = false;
+
+async function completeLoginWithToken(token, expiresIn = 3600, isRenewal = false) {
+  accessToken = token;
+  const expiresAt = Date.now() + ((expiresIn || 3600) - 60) * 1000;
+  clearLoginError();
+
+  localStorage.setItem(STORAGE_TOKEN_KEY, accessToken);
+  localStorage.setItem(STORAGE_EXPIRES_KEY, String(expiresAt));
+
+  if (isRenewal) return accessToken;
+
+  const email = await fetchUserEmail(accessToken);
+  localStorage.setItem(STORAGE_EMAIL_KEY, email || 'Conectado');
+
+  userEmailEl.textContent = localStorage.getItem(STORAGE_NAME_KEY) || email || 'Conectado';
+  renderUserAvatar();
+
+  loginScreen.classList.add('hidden');
+  appScreen.classList.remove('hidden');
+  switchTab('dashboard');
+  await loadTransactions();
+  if (typeof updateAiTabVisibility === 'function') updateAiTabVisibility();
+  return accessToken;
+}
+
+async function loginWithNativeGoogle(isRenewal = false) {
+  const SocialLogin = window.Capacitor?.Plugins?.SocialLogin;
+  if (!SocialLogin) {
+    const msg = 'Plugin nativo de login do Google não encontrado.';
+    if (isRenewal) throw new Error(msg);
+    showLoginError(msg);
+    return null;
+  }
+
+  try {
+    if (!nativeGoogleInitialized) {
+      await SocialLogin.initialize({
+        google: { webClientId: GOOGLE_CLIENT_ID },
+      });
+      nativeGoogleInitialized = true;
+    }
+
+    const res = await SocialLogin.login({
+      provider: 'google',
+      options: { scopes: GOOGLE_SCOPES.split(' ') },
+    });
+
+    const token = res?.result?.accessToken?.token;
+    if (!token) {
+      throw new Error('Token de acesso não retornado pelo Google.');
+    }
+
+    return await completeLoginWithToken(token, 3600, isRenewal);
+  } catch (err) {
+    const msg = err?.message || 'Erro na autenticação com o Google.';
+    if (isRenewal) throw new Error(`Sessão expirada: ${msg}`);
+    showLoginError(`Erro na autenticação: ${msg}`);
+    return null;
+  }
+}
+
 function initGoogleAuth() {
+  if (window.Capacitor?.isNativePlatform?.()) return;
   if (!window.google?.accounts?.oauth2) {
     showLoginError('Biblioteca do Google não carregou. Verifique sua conexão.');
     return;
@@ -1365,41 +1434,31 @@ function initGoogleAuth() {
         return;
       }
 
-      accessToken = tokenResponse.access_token;
-      const expiresAt = Date.now() + ((tokenResponse.expires_in || 3600) - 60) * 1000;
-      clearLoginError();
-
-      localStorage.setItem(STORAGE_TOKEN_KEY, accessToken);
-      localStorage.setItem(STORAGE_EXPIRES_KEY, String(expiresAt));
-
       if (tokenRenewalPromise?._resolve) {
+        await completeLoginWithToken(tokenResponse.access_token, tokenResponse.expires_in, true);
         tokenRenewalPromise._resolve(accessToken);
         return;
       }
 
-      const email = await fetchUserEmail(accessToken);
-      localStorage.setItem(STORAGE_EMAIL_KEY, email || 'Conectado');
-
-      userEmailEl.textContent = localStorage.getItem(STORAGE_NAME_KEY) || email || 'Conectado';
-      renderUserAvatar();
-
-      loginScreen.classList.add('hidden');
-      appScreen.classList.remove('hidden');
-      switchTab('dashboard');
-      await loadTransactions();
-      if (typeof updateAiTabVisibility === 'function') updateAiTabVisibility();
+      await completeLoginWithToken(tokenResponse.access_token, tokenResponse.expires_in, false);
     },
   });
 }
 
 btnGoogleLogin.addEventListener('click', () => {
   clearLoginError();
+  if (window.Capacitor?.isNativePlatform?.()) {
+    loginWithNativeGoogle(false);
+    return;
+  }
   if (!tokenClient) initGoogleAuth();
   if (tokenClient) tokenClient.requestAccessToken({ prompt: 'consent' });
 });
 
 btnLogout.addEventListener('click', () => {
-  if (accessToken && window.google?.accounts?.oauth2) {
+  if (window.Capacitor?.isNativePlatform?.()) {
+    window.Capacitor?.Plugins?.SocialLogin?.logout({ provider: 'google' }).catch(() => {});
+  } else if (accessToken && window.google?.accounts?.oauth2) {
     google.accounts.oauth2.revoke(accessToken);
   }
   accessToken = null;

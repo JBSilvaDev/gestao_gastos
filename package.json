@@ -1,6 +1,6 @@
 {
   "name": "gestao-gastos",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Aplicativo gestor de gastos com Capacitor",
   "main": "www/app.js",
   "scripts": {
@@ -16,7 +16,8 @@
   "license": "MIT",
   "dependencies": {
     "@capacitor/android": "^9.2.0",
-    "@capacitor/core": "^9.2.0"
+    "@capacitor/core": "^9.2.0",
+    "@capgo/capacitor-social-login": "^7.5.0"
   },
   "devDependencies": {
     "@capacitor/cli": "^9.2.0"
