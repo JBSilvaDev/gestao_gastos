@@ -28,6 +28,12 @@
 - **Ação de Reversão:** Possibilidade de reverter a quitação de qualquer lançamento e retorná-lo ao status **Pendente**.
 - **Edição e Exclusão Segura:** Edite dados de lançamentos existentes ou realize exclusões de forma transparente.
 
+### 🤖 Assistente de IA Financeiro (Gemini)
+- **Chat Interativo:** Converse com um assistente inteligente integrado que possui acesso aos dados do seu orçamento.
+- **Inserção e Alteração por Comando de Voz/Texto:** Solicite a inserção de novos lançamentos, alteração de dados ou desativação de itens através de linguagem natural.
+- **Ações Estruturadas:** A IA executa alterações diretamente na sua planilha (inserir, atualizar, desativar) com log de confirmação instantâneo.
+- **Consultas e Dicas Financeiras:** Faça perguntas sobre seus gastos do mês, categorias com maiores despesas ou peça sugestões de economia.
+
 ### 🔐 Segurança e Nuvem
 - **Login com Google:** Autenticação direta com sua conta Google, sem necessidade de senhas adicionais.
 - **Dados no seu Google Sheets:** Todos os seus lançamentos ficam armazenados em uma planilha pessoal no Google Drive, dando a você controle total sobre suas finanças.

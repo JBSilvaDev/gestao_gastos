@@ -241,7 +241,7 @@ async function executeAiActions(actions) {
         d.desc || d.category || 'Lançamento IA',
         amountNum,
         amountNum,
-        '',
+        0,
         status,
         d.obs || '',
         d.gastoFixo ? 'TRUE' : 'FALSE',

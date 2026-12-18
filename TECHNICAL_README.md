@@ -18,7 +18,13 @@ flowchart TD
         F --> G[Renderizador de UI - Dashboard / Transações]
         F --> H[Módulo de Replicação de Recorrência]
         F --> I[Módulo de Pagamentos / Quitação]
+        F --> J[Assistente de IA - Gemini ai.js]
     end
+
+    J -->|Busca Chaves| K[(Aba API_Keys)]
+    J -->|Fallback de Modelos| L[Google Gemini API]
+    L -->|Ações Estruturadas JSON| J
+    J -->|insert / update / deactivate| D
 ```
 
 ---
@@ -28,6 +34,7 @@ flowchart TD
 - `www/`: código-fonte web do aplicativo (`webDir` do Capacitor).
   - `www/index.html`: layout responsivo, modais, navegação por abas e scripts CDN (Google GSI, Chart.js).
   - `www/app.js`: lógica de autenticação, integração com Google Sheets API v4, gráficos Chart.js, cálculo de resumos e gerenciamento de transações.
+  - `www/ai.js`: módulo de inteligência artificial financeira com busca de chaves de API, fallback entre modelos Gemini e execução automática de ações (`insert`, `update`, `deactivate`).
   - `www/styles.css`: estilos de UI, modo escuro, botões, modais e componentes responsivos.
 - `android/`: projeto nativo Android gerado e sincronizado pelo Capacitor.
 - `capacitor.config.json`: configurações do Capacitor (`appId: com.gestaogastos.app`, `appName: Gestão de Gastos`).
@@ -38,9 +45,12 @@ flowchart TD
 
 ---
 
-## 3. Estrutura da Base de Dados (`Base_Dados`)
+## 3. Estrutura da Base de Dados
 
-A aplicação utiliza a aba `Base_Dados` do Google Sheets como tabela relacional. As colunas (A a S) seguem o seguinte esquema:
+A aplicação utiliza duas abas do Google Sheets como banco de dados:
+
+### 3.1. Aba `Base_Dados` (Lançamentos Finanaceiros)
+As colunas (A a S) seguem o seguinte esquema:
 
 | Coluna | Campo | Tipo | Descrição / Regras |
 | :---: | :--- | :---: | :--- |
@@ -64,9 +74,30 @@ A aplicação utiliza a aba `Base_Dados` do Google Sheets como tabela relacional
 | **R** | `Updated_At` | String | Data/hora da última atualização (`DD/MM/YYYY HH:mm:ss`). |
 | **S** | `Created_By` | String | E-mail do usuário responsável pelo cadastro. |
 
+### 3.2. Aba `API_Keys` (Chaves de API da IA)
+Mapeamento de chaves individuais do Google Gemini por usuário:
+
+| Coluna | Campo | Tipo | Descrição |
+| :---: | :--- | :---: | :--- |
+| **A** | `Email` | String | E-mail do usuário logado no app. |
+| **B** | `API_Key` | String | Chave de API da Google AI Studio individual do usuário. |
+
 ---
 
 ## 4. Regras de Negócio & Lógicas Internas
+
+### 🤖 Módulo de Inteligência Artificial Gemini (`www/ai.js`)
+- **Busca Dinâmica de Chaves:** O app recupera a chave de API cadastrada para o e-mail do usuário logado na aba `API_Keys`.
+- **Fallback Automático entre Modelos:** Tenta realizar a chamada na API do Google Gemini utilizando em sequência a lista de modelos:
+  1. `gemini-4-hydrogen`
+  2. `gemini-3.8-flash`
+  3. `gemini-3.5-flash-lite`
+  4. `gemini-decision-2`
+  5. `gemini-2.5-flash-lite`
+- **Execução de Ações Estruturadas (`executeAiActions`):**
+  - `insert`: adiciona novos lançamentos na planilha respeitando a inserção via `insertDimension`.
+  - `update`: atualiza colunas de lançamentos existentes com base no `rowIndex`.
+  - `deactivate`: realiza exclusão lógica alterando `Ativo` para `FALSE`.
 
 ### 🔄 Replicação de Recorrência (`replicateRecurringTransactions`)
 - Ao carregar lançamentos, o app verifica se há lançamentos com `Recorrencia = TRUE` em meses anteriores que ainda não existem no mês atual.
