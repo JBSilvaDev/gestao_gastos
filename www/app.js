@@ -986,7 +986,9 @@ function updateCreditCardFormState() {
   }
 
   txObs.required = isCardMode;
-  txObs.placeholder = isCardMode ? 'O que foi gasto (obrigatório)' : 'Opcional';
+  if (!isEditing) {
+    txObs.placeholder = isCardMode ? 'O que foi gasto (obrigatório)' : 'Opcional';
+  }
 
   if (isCardMode && txCardItem.value === '__new__' && !txCategory.value) {
     const cardCatOpt = [...txCategory.options].find((o) => isCreditCardCategory(o.value));
@@ -1018,7 +1020,8 @@ function startEdit(tx) {
     ? tx.valOrig
     : tx.amount;
   txAmount.value = editAmount ? editAmount.toFixed(2).replace('.', ',') : '';
-  txObs.value = tx.obs || '';
+  txObs.value = '';
+  txObs.placeholder = tx.obs ? tx.obs : 'Opcional';
   txFixed.checked = Boolean(tx.gastoFixo);
   txRecurring.checked = Boolean(tx.recorrencia);
   if (txCreditCard) txCreditCard.checked = false;
@@ -1036,6 +1039,7 @@ function resetForm() {
   txRowIndex.dataset.createdAt = '';
   txRowIndex.dataset.createdBy = '';
   txDate.value = getLocalIsoDate();
+  txObs.placeholder = 'Opcional';
   txCategoryNew.classList.add('hidden');
   txCategoryNew.required = false;
   if (txCreditCard) txCreditCard.checked = false;
@@ -1130,7 +1134,17 @@ async function saveTransaction(e) {
     }
   }
   const dataPagamento = existingTx ? (existingTx.dataPagamento || '') : '';
-  const finalObs = isCardMode ? appendCardObs('', obsRaw, amountVal) : obsRaw;
+  let finalObs;
+  if (existingTx) {
+    const prevObs = (existingTx.obs || '').trim();
+    if (prevObs && obsRaw) {
+      finalObs = `${prevObs} | ${obsRaw}`;
+    } else {
+      finalObs = obsRaw || prevObs;
+    }
+  } else {
+    finalObs = isCardMode ? appendCardObs('', obsRaw, amountVal) : obsRaw;
+  }
 
   const gastoFixo = txFixed.checked ? 'TRUE' : 'FALSE';
   const recorrencia = txRecurring.checked ? 'TRUE' : 'FALSE';
