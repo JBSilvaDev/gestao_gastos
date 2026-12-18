@@ -650,3 +650,15 @@ body {
   gap: 10px;
   margin-top: 16px;
 }
+
+.tx-section-header {
+  list-style: none;
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted, #94a3b8);
+  padding: 12px 4px 6px;
+  border-bottom: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  margin-bottom: 8px;
+}

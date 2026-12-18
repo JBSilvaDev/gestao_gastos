@@ -665,10 +665,21 @@ function renderList() {
     .sort((a, b) => parseBrDateTimeMs(b.createdAt) - parseBrDateTimeMs(a.createdAt) || b.rowIndex - a.rowIndex);
 
   txList.innerHTML = '';
-  filtered.forEach((tx) => {
-    const li = document.createElement('li');
-    li.className = 'tx-item';
-    li.innerHTML = `
+
+  const isSettled = (t) => t.status === 'Pago' || t.status === 'Recebido';
+  const pendingItems = filtered.filter((t) => !isSettled(t));
+  const settledItems = filtered.filter((t) => isSettled(t));
+
+  const renderGroup = (title, items) => {
+    const header = document.createElement('li');
+    header.className = 'tx-section-header';
+    header.textContent = `${title} (${items.length})`;
+    txList.appendChild(header);
+
+    items.forEach((tx) => {
+      const li = document.createElement('li');
+      li.className = 'tx-item';
+      li.innerHTML = `
       <div class="tx-info">
         <strong>${tx.desc}</strong>
         <small>${tx.date} • ${tx.category} • ${tx.type}${tx.dataPagamento ? ` • Pago em ${tx.dataPagamento}` : ''}</small>
@@ -685,11 +696,15 @@ function renderList() {
       </div>
     `;
 
-    li.querySelector('[data-action="pay"]').addEventListener('click', () => informPayment(tx));
-    li.querySelector('[data-action="edit"]').addEventListener('click', () => startEdit(tx));
-    li.querySelector('[data-action="delete"]').addEventListener('click', () => deleteTransaction(tx.rowIndex));
-    txList.appendChild(li);
-  });
+      li.querySelector('[data-action="pay"]').addEventListener('click', () => informPayment(tx));
+      li.querySelector('[data-action="edit"]').addEventListener('click', () => startEdit(tx));
+      li.querySelector('[data-action="delete"]').addEventListener('click', () => deleteTransaction(tx.rowIndex));
+      txList.appendChild(li);
+    });
+  };
+
+  renderGroup('Pendentes', pendingItems);
+  renderGroup('Pagos / Recebidos', settledItems);
 }
 
 function toInputDate(brDate) {
