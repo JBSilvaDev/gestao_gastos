@@ -28,10 +28,10 @@ jobs:
           java-version: '21'
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --legacy-peer-deps
 
-      - name: Patch plugin proguard for Gradle 9
-        run: sed -i "s/proguard-android.txt/proguard-android-optimize.txt/g" node_modules/@capgo/capacitor-social-login/android/build.gradle
+      - name: Patch plugins proguard for Gradle 9
+        run: find node_modules -name "build.gradle" -path "*/android/*" -exec sed -i "s/proguard-android.txt/proguard-android-optimize.txt/g" {} +
 
       - name: Build web assets
         run: npm run build
@@ -39,8 +39,9 @@ jobs:
       - name: Generate Android App Icons from SVG
         run: |
           mkdir -p assets
-          npx -y @resvg/resvg-js-cli www/icon.svg assets/icon-only.png -w 1024 -h 1024
-          npx -y @capacitor/assets generate --android
+          npx -y @resvg/resvg-js-cli --fit-width 1024 www/icon.svg assets/icon.png
+          rm -f android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml
+          npx -y @capacitor/assets generate --android --iconBackgroundColor '#030712'
 
       - name: Sync Capacitor Android
         run: npx cap sync android

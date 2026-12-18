@@ -1577,6 +1577,21 @@ window.addEventListener('load', async () => {
   const savedToken = localStorage.getItem(STORAGE_TOKEN_KEY);
   const expiresAt = Number(localStorage.getItem(STORAGE_EXPIRES_KEY) || 0);
   if (savedToken && Date.now() < expiresAt) {
+    const BiometricAuth = window.Capacitor?.Plugins?.BiometricAuth;
+    if (window.Capacitor?.isNativePlatform?.() && BiometricAuth) {
+      try {
+        const info = await BiometricAuth.checkBiometry();
+        if (info?.isAvailable) {
+          await BiometricAuth.authenticate({
+            reason: 'Desbloqueie para acessar o Gestão de Gastos',
+            allowDeviceCredential: true,
+          });
+        }
+      } catch (err) {
+        showLoginError('Autenticação biométrica cancelada. Faça login novamente.');
+        return;
+      }
+    }
     accessToken = savedToken;
     userEmailEl.textContent = localStorage.getItem(STORAGE_NAME_KEY) || localStorage.getItem(STORAGE_EMAIL_KEY) || 'Conectado';
     if (!localStorage.getItem(STORAGE_NAME_KEY)) {
