@@ -49,6 +49,8 @@ const txCategory = document.getElementById('tx-category');
 const txCategoryNew = document.getElementById('tx-category-new');
 const txAmount = document.getElementById('tx-amount');
 const txObs = document.getElementById('tx-obs');
+const txFixed = document.getElementById('tx-fixed');
+const txFixedRow = document.getElementById('tx-fixed-row');
 const btnCancelEdit = document.getElementById('btn-cancel-edit');
 
 const filterType = document.getElementById('filter-type');
@@ -543,6 +545,12 @@ function formatNowBr() {
   return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
+function toggleFixedVisibility() {
+  const isExpense = txType.value === 'Despesa';
+  txFixedRow.classList.toggle('hidden', !isExpense);
+  if (!isExpense) txFixed.checked = false;
+}
+
 function startEdit(tx) {
   txRowIndex.value = tx.rowIndex;
   txRowIndex.dataset.uuid = tx.uuid || '';
@@ -555,6 +563,8 @@ function startEdit(tx) {
   txCategoryNew.required = false;
   txAmount.value = tx.amount;
   txObs.value = tx.obs || '';
+  txFixed.checked = String(tx.gastoFixo || '').toLowerCase() === 'fixo';
+  toggleFixedVisibility();
   formTitle.textContent = 'Editar Lançamento';
   btnCancelEdit.classList.remove('hidden');
   switchTab('form');
@@ -568,6 +578,7 @@ function resetForm() {
   txDate.value = new Date().toISOString().split('T')[0];
   txCategoryNew.classList.add('hidden');
   txCategoryNew.required = false;
+  toggleFixedVisibility();
   formTitle.textContent = 'Novo Lançamento';
   btnCancelEdit.classList.add('hidden');
 }
@@ -589,6 +600,8 @@ async function saveTransaction(e) {
   const createdAt = txRowIndex.dataset.createdAt || nowBr;
   const status = tipoPlanilha === 'Entrada' ? 'Recebido' : 'Pago';
 
+  const gastoFixo = txFixed.checked ? 'Fixo' : '';
+
   const values = [[
     uuid,
     brDate,
@@ -602,7 +615,7 @@ async function saveTransaction(e) {
     0,
     status,
     txObs.value.trim(),
-    '',
+    gastoFixo,
     '',
     '',
     'TRUE',
@@ -665,26 +678,18 @@ async function deleteTransaction(rowIndex) {
   if (!confirm('Deseja excluir este lançamento?')) return;
   setStatus('Excluindo...');
   try {
+    const ativoRange = encodeURIComponent(`${SHEET_NAME}!P${rowIndex}`);
     await sheetsFetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
-      {
-        method: 'POST',
-        body: JSON.stringify({
-          requests: [
-            {
-              deleteDimension: {
-                range: {
-                  sheetId: SHEET_GID,
-                  dimension: 'ROWS',
-                  startIndex: rowIndex - 1,
-                  endIndex: rowIndex,
-                },
-              },
-            },
-          ],
-        }),
-      }
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${ativoRange}?valueInputOption=USER_ENTERED`,
+      { method: 'PUT', body: JSON.stringify({ values: [['FALSE']] }) }
     );
+
+    const updatedRange = encodeURIComponent(`${SHEET_NAME}!R${rowIndex}`);
+    await sheetsFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${updatedRange}?valueInputOption=USER_ENTERED`,
+      { method: 'PUT', body: JSON.stringify({ values: [[formatNowBr()]] }) }
+    );
+
     await loadTransactions();
   } catch (err) {
     setStatus(`Erro ao excluir: ${err.message}`);
@@ -759,6 +764,7 @@ btnCancelEdit.addEventListener('click', () => {
   resetForm();
   switchTab('transactions');
 });
+txType.addEventListener('change', toggleFixedVisibility);
 txCategory.addEventListener('change', () => {
   const isNew = txCategory.value === '__new__';
   txCategoryNew.classList.toggle('hidden', !isNew);
