@@ -50,6 +50,7 @@ const txCategoryNew = document.getElementById('tx-category-new');
 const txAmount = document.getElementById('tx-amount');
 const txObs = document.getElementById('tx-obs');
 const txFixed = document.getElementById('tx-fixed');
+const txRecurring = document.getElementById('tx-recurring');
 const txFixedRow = document.getElementById('tx-fixed-row');
 const btnCancelEdit = document.getElementById('btn-cancel-edit');
 
@@ -177,12 +178,18 @@ function selectPeriod(val) {
 }
 
 function populateCategories() {
-  const fixedActive = transactions.filter(
-    (t) => t.type === 'Despesa' && t.ativo && t.gastoFixo && t.category
+  const now = new Date();
+  const currMonthDate = new Date(now.getFullYear(), now.getMonth(), 1);
+  const prevMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const fmtAnoMes = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const lastTwoMonths = new Set([fmtAnoMes(currMonthDate), fmtAnoMes(prevMonthDate)]);
+
+  const recentActive = transactions.filter(
+    (t) => t.ativo && t.category && lastTwoMonths.has(t.anoMes)
   );
-  const source = fixedActive.length
-    ? fixedActive
-    : transactions.filter((t) => t.type === 'Despesa' && t.ativo && t.category);
+  const source = recentActive.length
+    ? recentActive
+    : transactions.filter((t) => t.ativo && t.category);
 
   const categories = [...new Set(source.map((t) => t.category))].sort((a, b) =>
     a.localeCompare(b, 'pt-BR')
@@ -721,6 +728,7 @@ function startEdit(tx) {
   txAmount.value = tx.amount;
   txObs.value = tx.obs || '';
   txFixed.checked = Boolean(tx.gastoFixo);
+  txRecurring.checked = Boolean(tx.recorrencia);
   toggleFixedVisibility();
   formTitle.textContent = 'Editar Lançamento';
   btnCancelEdit.classList.remove('hidden');
@@ -758,9 +766,12 @@ async function saveTransaction(e) {
   const createdAt = txRowIndex.dataset.createdAt || nowBr;
   const loggedEmail = localStorage.getItem(STORAGE_EMAIL_KEY) || '';
   const createdBy = txRowIndex.dataset.createdBy || (loggedEmail !== 'Conectado' ? loggedEmail : '');
-  const status = tipoPlanilha === 'Entrada' ? 'Recebido' : 'Pago';
+  const rowIdx = Number(txRowIndex.value);
+  const existingTx = rowIdx ? transactions.find((t) => t.rowIndex === rowIdx) : null;
+  const status = existingTx ? existingTx.status : 'Pendente';
 
   const gastoFixo = txFixed.checked ? 'TRUE' : 'FALSE';
+  const recorrencia = txRecurring.checked ? 'TRUE' : 'FALSE';
 
   const values = [[
     uuid,
@@ -777,7 +788,7 @@ async function saveTransaction(e) {
     txObs.value.trim(),
     gastoFixo,
     '',
-    'FALSE',
+    recorrencia,
     'TRUE',
     createdAt,
     nowBr,
