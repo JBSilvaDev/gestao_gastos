@@ -35,7 +35,7 @@ flowchart TD
   - `www/index.html`: layout responsivo, modais, navegação por abas e scripts CDN (Google GSI, Chart.js).
   - `www/app.js`: lógica de autenticação, integração com Google Sheets API v4, gráficos Chart.js, cálculo de resumos e gerenciamento de transações.
   - `www/ai.js`: módulo de inteligência artificial financeira com busca de chaves de API, fallback entre modelos Gemini e execução automática de ações (`insert`, `update`, `deactivate`).
-  - `www/styles.css`: estilos de UI, modo escuro, botões, modais e componentes responsivos.
+  - `www/styles.css`: estilos de UI, tema claro (`:root`) e escuro (`[data-theme="dark"]`) com tokens semânticos de contraste, botões, modais e componentes responsivos.
 - `android/`: projeto nativo Android gerado e sincronizado pelo Capacitor.
 - `capacitor.config.json`: configurações do Capacitor (`appId: com.gestaogastos.app`, `appName: Gestão de Gastos`).
 - `.github/workflows/build-apk.yml`: pipeline CI/CD de build automático do APK Android via GitHub Actions.

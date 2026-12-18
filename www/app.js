@@ -9,6 +9,7 @@ const STORAGE_EXPIRES_KEY = 'gg_token_expires_at';
 const STORAGE_EMAIL_KEY = 'gg_user_email';
 const STORAGE_NAME_KEY = 'gg_user_name';
 const STORAGE_PICTURE_KEY = 'gg_user_picture';
+const STORAGE_THEME_KEY = 'gg_theme';
 
 const CHART_COLORS = ['#f59e0b', '#8b5cf6', '#ef4444', '#3b82f6', '#ec4899', '#10b981'];
 
@@ -33,6 +34,7 @@ const appScreen = document.getElementById('app-screen');
 const btnGoogleLogin = document.getElementById('btn-google-login');
 const btnLogout = document.getElementById('btn-logout');
 const btnRefresh = document.getElementById('btn-refresh');
+const btnThemeToggle = document.getElementById('btn-theme-toggle');
 const btnToggleEye = document.getElementById('btn-toggle-eye');
 const btnToggleEyeTx = document.getElementById('btn-toggle-eye-tx');
 const loginError = document.getElementById('login-error');
@@ -647,13 +649,18 @@ function renderCharts(periodList, savingsPct) {
 
   // 1. Anel de Economia
   if (savingsChart) savingsChart.destroy();
+  const themeStyles = getComputedStyle(document.documentElement);
+  const trackColor = themeStyles.getPropertyValue('--surface-2').trim() || '#e2e8f0';
+  const mutedColor = themeStyles.getPropertyValue('--muted').trim() || '#475569';
+  const gridColor = themeStyles.getPropertyValue('--border').trim() || '#e2e8f0';
+
   savingsChart = new Chart(document.getElementById('chart-savings'), {
     type: 'doughnut',
     data: {
       datasets: [
         {
           data: [savingsPct, Math.max(0, 100 - savingsPct)],
-          backgroundColor: [savingsPct > 0 ? '#f59e0b' : '#ef4444', '#1e293b'],
+          backgroundColor: [savingsPct > 0 ? '#f59e0b' : '#ef4444', trackColor],
           borderWidth: 0,
         },
       ],
@@ -753,10 +760,10 @@ function renderCharts(periodList, savingsPct) {
     options: {
       responsive: true,
       maintainAspectRatio: false,
-      plugins: { legend: { labels: { color: '#94a3b8' } } },
+      plugins: { legend: { labels: { color: mutedColor } } },
       scales: {
-        x: { ticks: { color: '#94a3b8' }, grid: { display: false } },
-        y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.06)' } },
+        x: { ticks: { color: mutedColor }, grid: { display: false } },
+        y: { ticks: { color: mutedColor }, grid: { color: gridColor } },
       },
     },
   });
@@ -1416,8 +1423,8 @@ btnLogout.addEventListener('click', () => {
 });
 
 btnRefresh.addEventListener('click', () => loadTransactions());
-const EYE_OPEN_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
-const EYE_CLOSED_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
+const EYE_OPEN_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+const EYE_CLOSED_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
 
 function updateEyeIcons() {
   const svg = hideValues ? EYE_CLOSED_SVG : EYE_OPEN_SVG;
@@ -1430,6 +1437,27 @@ function toggleHideValues() {
   updateEyeIcons();
   renderAll();
 }
+function applyTheme(theme) {
+  const normalized = theme === 'dark' ? 'dark' : 'light';
+  document.documentElement.dataset.theme = normalized;
+  localStorage.setItem(STORAGE_THEME_KEY, normalized);
+  if (btnThemeToggle) {
+    btnThemeToggle.textContent = normalized === 'dark' ? '☀️' : '🌙';
+    btnThemeToggle.title = normalized === 'dark' ? 'Mudar para tema claro' : 'Mudar para tema escuro';
+  }
+}
+
+function toggleTheme() {
+  const current = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+  applyTheme(current === 'dark' ? 'light' : 'dark');
+  renderAll();
+}
+
+applyTheme(localStorage.getItem(STORAGE_THEME_KEY) || 'dark');
+if (btnThemeToggle) {
+  btnThemeToggle.addEventListener('click', toggleTheme);
+}
+
 updateEyeIcons();
 btnToggleEye.addEventListener('click', toggleHideValues);
 btnToggleEyeTx.addEventListener('click', toggleHideValues);

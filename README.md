@@ -33,6 +33,7 @@
 
 ### 📱 Experiência Mobile
 - **Design Adaptativo para Celulares:** Layout otimizado com suporte a margens de segurança para telas com notch (`safe-area-inset`) e rolagem suave sem barras visíveis.
+- **Tema Escuro e Claro:** Visual escuro por padrão com alternância rápida para o modo claro diretamente pelo botão no topo da tela.
 
 ### 🤖 Assistente de IA Financeiro (Gemini)
 - **Acesso Personalizado:** A aba da IA é habilitada dinamicamente apenas para usuários com chave de API cadastrada na aba `API_Keys` da planilha.
