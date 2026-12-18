@@ -460,6 +460,7 @@ async function loadTransactions(skipReplication = false) {
       const status = (row[10] || '').trim();
       const obs = (row[11] || '').trim();
       const gastoFixo = isSheetTrue(row[12]);
+      const dataPagamento = (row[13] || '').trim();
       const recorrencia = isSheetTrue(row[14]);
       const createdAt = (row[16] || '').trim();
       const updatedAt = (row[17] || '').trim();
@@ -481,6 +482,7 @@ async function loadTransactions(skipReplication = false) {
         status,
         obs,
         gastoFixo,
+        dataPagamento,
         recorrencia,
         ativo,
         createdAt,
@@ -662,19 +664,21 @@ function renderList() {
     li.innerHTML = `
       <div class="tx-info">
         <strong>${tx.desc}</strong>
-        <small>${tx.date} • ${tx.category} • ${tx.type}</small>
+        <small>${tx.date} • ${tx.category} • ${tx.type}${tx.dataPagamento ? ` • Pago em ${tx.dataPagamento}` : ''}</small>
       </div>
       <div class="tx-right">
         <span class="tx-amount ${tx.type === 'Receita' ? 'income' : 'expense'}">
           ${tx.type === 'Receita' ? '+' : '-'} ${formatBRL(tx.amount)}
         </span>
         <div class="tx-actions">
+          <button type="button" class="btn-ghost btn-sm" data-action="pay">Pagar</button>
           <button type="button" class="btn-ghost btn-sm" data-action="edit">Editar</button>
           <button type="button" class="btn-ghost btn-sm" data-action="delete">Excluir</button>
         </div>
       </div>
     `;
 
+    li.querySelector('[data-action="pay"]').addEventListener('click', () => informPayment(tx));
     li.querySelector('[data-action="edit"]').addEventListener('click', () => startEdit(tx));
     li.querySelector('[data-action="delete"]').addEventListener('click', () => deleteTransaction(tx.rowIndex));
     txList.appendChild(li);
@@ -828,6 +832,56 @@ async function saveTransaction(e) {
     await loadTransactions();
   } catch (err) {
     setStatus(`Erro ao salvar: ${err.message}`);
+  }
+}
+
+async function informPayment(tx) {
+  const todayBr = formatNowBr().slice(0, 10);
+  const paymentDateInput = prompt('Data do pagamento (DD/MM/AAAA):', tx.dataPagamento || todayBr);
+  if (paymentDateInput === null) return;
+  const paymentDateBr = paymentDateInput.trim();
+  if (!paymentDateBr) {
+    alert('Informe uma data de pagamento válida.');
+    return;
+  }
+
+  let valorFinal;
+  if (tx.gastoFixo) {
+    valorFinal = tx.valOrig;
+  } else {
+    while (true) {
+      const valInput = prompt('Gasto não fixo: informe o Valor Final pago (obrigatório):', '');
+      if (valInput === null) return;
+      const parsed = parseBRL(valInput.trim());
+      if (parsed > 0) {
+        valorFinal = parsed;
+        break;
+      }
+      alert('Valor Final é obrigatório para gastos não fixos. Informe um valor maior que zero.');
+    }
+  }
+
+  const status = tx.type === 'Receita' ? 'Recebido' : 'Pago';
+  setStatus('Registrando pagamento...');
+  try {
+    await sheetsFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          valueInputOption: 'USER_ENTERED',
+          data: [
+            { range: `${SHEET_NAME}!I${tx.rowIndex}`, values: [[valorFinal]] },
+            { range: `${SHEET_NAME}!K${tx.rowIndex}`, values: [[status]] },
+            { range: `${SHEET_NAME}!N${tx.rowIndex}`, values: [[paymentDateBr]] },
+            { range: `${SHEET_NAME}!R${tx.rowIndex}`, values: [[formatNowBr()]] },
+          ],
+        }),
+      }
+    );
+    await loadTransactions(true);
+  } catch (err) {
+    setStatus(`Erro ao registrar pagamento: ${err.message}`);
   }
 }
 
