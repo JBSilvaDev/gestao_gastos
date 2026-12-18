@@ -892,14 +892,32 @@ function updateCardPreview() {
   const addVal = parseBRL(txAmount.value);
   const newTotal = currentVal + (addVal > 0 ? addVal : 0);
   const currentStr = currentVal.toFixed(2).replace('.', ',');
+  const addStr = (addVal > 0 ? addVal : 0).toFixed(2).replace('.', ',');
   const newTotalStr = newTotal.toFixed(2).replace('.', ',');
 
-  txCardPreview.innerHTML = `<strong>Atual: R$ ${currentStr}${addVal > 0 ? ` → Novo total: R$ ${newTotalStr}` : ''}</strong>` +
-    (targetTx.obs ? `<span>Obs atual: ${escapeHtml(targetTx.obs)}</span>` : '');
+  txCardPreview.innerHTML =
+    `<div class="card-preview-grid">` +
+    `<div class="card-preview-item"><small>Atual</small><strong>R$ ${currentStr}</strong></div>` +
+    `<div class="card-preview-item"><small>+ Gasto</small><strong>R$ ${addStr}</strong></div>` +
+    `<div class="card-preview-item highlight"><small>Novo total</small><strong>R$ ${newTotalStr}</strong></div>` +
+    `</div>` +
+    (targetTx.obs ? `<div class="card-preview-obs">Obs atual: ${escapeHtml(targetTx.obs)}</div>` : '');
   txCardPreview.classList.remove('hidden');
 }
 
+function syncTypeSegment() {
+  const btns = document.querySelectorAll('.type-seg-btn');
+  btns.forEach((btn) => {
+    const isSelected = btn.dataset.txType === txType.value;
+    btn.classList.remove('active-expense', 'active-income');
+    if (isSelected) {
+      btn.classList.add(txType.value === 'Receita' ? 'active-income' : 'active-expense');
+    }
+  });
+}
+
 function updateCreditCardFormState() {
+  syncTypeSegment();
   const isEditing = Boolean(txRowIndex.value);
   const isExpense = txType.value === 'Despesa';
 
@@ -1423,6 +1441,12 @@ document.addEventListener('click', () => periodMenu.classList.add('hidden'));
 btnCancelEdit.addEventListener('click', () => {
   resetForm();
   switchTab('transactions');
+});
+document.querySelectorAll('.type-seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    txType.value = btn.dataset.txType;
+    txType.dispatchEvent(new Event('change'));
+  });
 });
 txType.addEventListener('change', () => {
   toggleFixedVisibility();

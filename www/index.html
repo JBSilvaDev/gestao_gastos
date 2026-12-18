@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Gestão de Gastos</title>
-  <link rel="stylesheet" href="styles.css?v=8" />
+  <link rel="stylesheet" href="styles.css?v=9" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
@@ -127,39 +127,65 @@
 
       <!-- ABA 3: NOVO / EDITAR LANÇAMENTO -->
       <div id="tab-form" class="tab-view hidden">
-        <section class="card">
-          <h3 id="form-title">Novo Lançamento</h3>
+        <section class="card form-card">
+          <div class="form-header">
+            <h3 id="form-title">Novo Lançamento</h3>
+            <p class="form-subtitle">Preencha os dados para sincronizar com a planilha</p>
+          </div>
           <form id="transaction-form" class="tx-form">
             <input type="hidden" id="tx-row-index" />
-            <div class="form-row">
+            <select id="tx-type" class="hidden" required>
+              <option value="Despesa">Despesa</option>
+              <option value="Receita">Receita</option>
+            </select>
+
+            <div class="type-segmented" role="group" aria-label="Tipo de lançamento">
+              <button type="button" class="type-seg-btn active-expense" data-tx-type="Despesa">
+                <span>↓</span> Despesa
+              </button>
+              <button type="button" class="type-seg-btn" data-tx-type="Receita">
+                <span>↑</span> Receita
+              </button>
+            </div>
+
+            <div class="form-row form-row-hero">
+              <label class="amount-field">
+                Valor
+                <div class="amount-input-wrap">
+                  <span class="currency-prefix">R$</span>
+                  <input type="text" id="tx-amount" inputmode="decimal" placeholder="0,00" required />
+                </div>
+              </label>
               <label>
                 Data
                 <input type="date" id="tx-date" required />
               </label>
-              <label>
-                Tipo
-                <select id="tx-type" required>
-                  <option value="Despesa">Despesa</option>
-                  <option value="Receita">Receita</option>
-                </select>
-              </label>
             </div>
-            <div class="form-row" id="tx-credit-card-row">
-              <label class="checkbox-label">
-                <input type="checkbox" id="tx-credit-card" />
-                Gasto no Cartão de Crédito
+
+            <div class="card-mode-box" id="tx-credit-card-row">
+              <label class="switch-row" for="tx-credit-card">
+                <div class="switch-info">
+                  <span class="switch-title">💳 Gasto no Cartão de Crédito</span>
+                  <small class="switch-desc">Soma em um cartão em aberto do mês ou cria um novo</small>
+                </div>
+                <span class="toggle-switch">
+                  <input type="checkbox" id="tx-credit-card" />
+                  <span class="toggle-slider"></span>
+                </span>
               </label>
+
+              <div class="card-mode-body hidden" id="tx-card-select-row">
+                <label>
+                  Cartão / Item Pendente do Mês
+                  <select id="tx-card-item">
+                    <option value="">Selecione...</option>
+                    <option value="__new__">+ Novo cartão / item...</option>
+                  </select>
+                </label>
+                <div id="tx-card-preview" class="card-preview hidden"></div>
+              </div>
             </div>
-            <div class="form-row hidden" id="tx-card-select-row">
-              <label>
-                Cartão / Item Pendente
-                <select id="tx-card-item">
-                  <option value="">Selecione...</option>
-                  <option value="__new__">+ Novo cartão / item...</option>
-                </select>
-              </label>
-              <div id="tx-card-preview" class="card-preview hidden"></div>
-            </div>
+
             <div class="form-row" id="tx-desc-cat-row">
               <label id="tx-desc-label">
                 Descrição
@@ -174,30 +200,31 @@
                 <input type="text" id="tx-category-new" class="hidden" placeholder="Nome da nova categoria" />
               </label>
             </div>
-            <div class="form-row">
-              <label>
-                Valor (R$)
-                <input type="text" id="tx-amount" inputmode="decimal" placeholder="0,00" required />
-              </label>
+
+            <div class="form-row form-row-single">
               <label>
                 Observação
                 <input type="text" id="tx-obs" placeholder="Opcional" />
               </label>
             </div>
-            <div class="form-row" id="tx-fixed-row">
-              <label class="checkbox-label">
-                <input type="checkbox" id="tx-fixed" />
-                Fixo
-              </label>
+
+            <div class="toggle-chips-row">
+              <div id="tx-fixed-row" class="toggle-chip-wrap">
+                <label class="toggle-chip">
+                  <input type="checkbox" id="tx-fixed" />
+                  <span>📌 Gasto Fixo</span>
+                </label>
+              </div>
+              <div id="tx-recurring-row" class="toggle-chip-wrap">
+                <label class="toggle-chip">
+                  <input type="checkbox" id="tx-recurring" />
+                  <span>🔄 Recorrente mensal</span>
+                </label>
+              </div>
             </div>
-            <div class="form-row" id="tx-recurring-row">
-              <label class="checkbox-label">
-                <input type="checkbox" id="tx-recurring" />
-                Lançamento recorrente
-              </label>
-            </div>
+
             <div class="form-actions">
-              <button type="submit" id="btn-submit" class="btn-primary">Salvar</button>
+              <button type="submit" id="btn-submit" class="btn-primary btn-submit-lg">Salvar Lançamento</button>
               <button type="button" id="btn-cancel-edit" class="btn-ghost hidden">Cancelar</button>
             </div>
           </form>
@@ -298,7 +325,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
   <script src="ai.js?v=3"></script>
 </body>
 </html>
