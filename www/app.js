@@ -178,7 +178,7 @@ function selectPeriod(val) {
 
 function populateCategories() {
   const fixedActive = transactions.filter(
-    (t) => t.type === 'Despesa' && t.ativo && t.gastoFixo.toLowerCase() === 'fixo' && t.category
+    (t) => t.type === 'Despesa' && t.ativo && t.gastoFixo && t.category
   );
   const source = fixedActive.length
     ? fixedActive
@@ -287,7 +287,148 @@ function isUUID(str) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(str || '').trim());
 }
 
-async function loadTransactions() {
+function isSheetTrue(val) {
+  const normalized = String(val || '').trim().toUpperCase();
+  return normalized === 'TRUE' || normalized === 'VERDADEIRO';
+}
+
+async function replicateRecurringTransactions(allTransactions) {
+  const now = new Date();
+  console.log('[Recorrencia] Iniciando verificação...', {
+    dia: now.getDate(),
+    totalTransacoes: allTransactions.length,
+  });
+  if (now.getDate() < 1) {
+    console.log('[Recorrencia] Dia menor que 1, abortando.');
+    return false;
+  }
+
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const targetAnoMes = `${year}-${month}`;
+  const maxDayInMonth = new Date(year, now.getMonth() + 1, 0).getDate();
+  const nowBr = formatNowBr();
+  const loggedEmail = localStorage.getItem(STORAGE_EMAIL_KEY) || '';
+
+  const recurringByKey = new Map();
+  for (const tx of allTransactions) {
+    if (!tx.recorrencia || !tx.ativo || tx.anoMes >= targetAnoMes) continue;
+    const key = `${tx.type}|${tx.category}|${tx.desc}`;
+    const existing = recurringByKey.get(key);
+    if (!existing || tx.anoMes >= existing.anoMes) {
+      recurringByKey.set(key, tx);
+    }
+  }
+
+  console.log('[Recorrencia] Mês alvo:', targetAnoMes, '| Recorrentes encontrados:', recurringByKey.size);
+  if (recurringByKey.size === 0) return false;
+
+  const existingKeysInMonth = new Set(
+    allTransactions
+      .filter((tx) => tx.ativo && tx.anoMes === targetAnoMes)
+      .map((tx) => `${tx.type}|${tx.category}|${tx.desc}`)
+  );
+  console.log('[Recorrencia] Já existentes no mês alvo:', existingKeysInMonth.size);
+
+  const newRows = [];
+  const sourceRowIndices = [];
+  for (const [key, tx] of recurringByKey.entries()) {
+    if (existingKeysInMonth.has(key)) continue;
+
+    sourceRowIndices.push(tx.rowIndex);
+
+    const origDay = parseInt((tx.date || '').split('/')[0], 10) || 1;
+    const targetDay = Math.min(origDay, maxDayInMonth);
+    const brDate = `${String(targetDay).padStart(2, '0')}/${month}/${year}`;
+    const ciclo = targetDay <= 15 ? 'Dia 15' : 'Dia 30';
+
+    const uuid = crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random());
+    const tipoPlanilha = tx.type === 'Receita' ? 'Entrada' : 'Saída';
+    const status = tipoPlanilha === 'Entrada' ? 'Recebido' : 'Pago';
+    const valorOriginal = tx.gastoFixo ? tx.valOrig : '';
+    const valorFinal = tx.gastoFixo ? tx.valOrig : '';
+    const createdBy = loggedEmail && loggedEmail !== 'Conectado' ? loggedEmail : (tx.createdBy || '');
+
+    newRows.push([
+      uuid,
+      brDate,
+      targetAnoMes,
+      ciclo,
+      tipoPlanilha,
+      tx.category,
+      tx.desc,
+      valorOriginal,
+      valorFinal,
+      0,
+      status,
+      tx.obs || '',
+      tx.gastoFixo ? 'TRUE' : 'FALSE',
+      '',
+      'TRUE',
+      'TRUE',
+      nowBr,
+      nowBr,
+      createdBy,
+    ]);
+  }
+
+  console.log('[Recorrencia] Novas linhas a inserir:', newRows.length);
+  if (newRows.length === 0) return false;
+
+  setStatus(`Replicando ${newRows.length} recorrência(s) do mês...`);
+  const lastRow = allTransactions.length
+    ? Math.max(...allTransactions.map((t) => t.rowIndex))
+    : 2;
+
+  await sheetsFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: [
+          {
+            insertDimension: {
+              range: {
+                sheetId: SHEET_GID,
+                dimension: 'ROWS',
+                startIndex: lastRow - 1,
+                endIndex: lastRow - 1 + newRows.length,
+              },
+              inheritFromBefore: true,
+            },
+          },
+        ],
+      }),
+    }
+  );
+
+  const range = encodeURIComponent(`${SHEET_NAME}!A${lastRow}:S${lastRow + newRows.length - 1}`);
+  await sheetsFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
+    { method: 'PUT', body: JSON.stringify({ values: newRows }) }
+  );
+
+  if (sourceRowIndices.length > 0) {
+    await sheetsFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          valueInputOption: 'USER_ENTERED',
+          data: sourceRowIndices.map((rowIdx) => ({
+            range: `${SHEET_NAME}!O${rowIdx}`,
+            values: [['FALSE']],
+          })),
+        }),
+      }
+    );
+  }
+
+  console.log('[Recorrencia] Replicação concluída com sucesso!');
+  return true;
+}
+
+async function loadTransactions(skipReplication = false) {
   setStatus('Carregando lançamentos...');
   try {
     const range = encodeURIComponent(`${SHEET_NAME}!A1:S`);
@@ -318,7 +459,8 @@ async function loadTransactions() {
       const amount = valFinal > 0 ? valFinal : valOrig;
       const status = (row[10] || '').trim();
       const obs = (row[11] || '').trim();
-      const gastoFixo = (row[12] || '').trim();
+      const gastoFixo = isSheetTrue(row[12]);
+      const recorrencia = isSheetTrue(row[14]);
       const createdAt = (row[16] || '').trim();
       const updatedAt = (row[17] || '').trim();
       const createdBy = (row[18] || '').trim();
@@ -334,10 +476,12 @@ async function loadTransactions() {
         type,
         category: category || type,
         desc: desc || category,
+        valOrig,
         amount,
         status,
         obs,
         gastoFixo,
+        recorrencia,
         ativo,
         createdAt,
         updatedAt,
@@ -346,6 +490,12 @@ async function loadTransactions() {
     }
 
     transactions = parsed;
+    if (!skipReplication) {
+      const replicated = await replicateRecurringTransactions(parsed);
+      if (replicated) {
+        return loadTransactions(true);
+      }
+    }
     populatePeriods();
     populateCategories();
     renderAll();
@@ -566,7 +716,7 @@ function startEdit(tx) {
   txCategoryNew.required = false;
   txAmount.value = tx.amount;
   txObs.value = tx.obs || '';
-  txFixed.checked = String(tx.gastoFixo || '').toLowerCase() === 'fixo';
+  txFixed.checked = Boolean(tx.gastoFixo);
   toggleFixedVisibility();
   formTitle.textContent = 'Editar Lançamento';
   btnCancelEdit.classList.remove('hidden');
@@ -606,7 +756,7 @@ async function saveTransaction(e) {
   const createdBy = txRowIndex.dataset.createdBy || (loggedEmail !== 'Conectado' ? loggedEmail : '');
   const status = tipoPlanilha === 'Entrada' ? 'Recebido' : 'Pago';
 
-  const gastoFixo = txFixed.checked ? 'Fixo' : '';
+  const gastoFixo = txFixed.checked ? 'TRUE' : 'FALSE';
 
   const values = [[
     uuid,
@@ -622,8 +772,8 @@ async function saveTransaction(e) {
     status,
     txObs.value.trim(),
     gastoFixo,
-    'FALSE',
     '',
+    'FALSE',
     'TRUE',
     createdAt,
     nowBr,
