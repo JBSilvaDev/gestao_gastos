@@ -184,6 +184,28 @@
           </form>
         </section>
       </div>
+
+      <!-- Tab: Assistente IA -->
+      <div id="tab-ai" class="tab-view hidden">
+        <section class="card ai-chat-card">
+          <div class="ai-chat-header">
+            <div>
+              <h2>Assistente IA</h2>
+              <small id="ai-model-badge" class="ai-model-badge">Gemini 4 Hydrogen + Fallback</small>
+            </div>
+            <button type="button" id="ai-clear-btn" class="btn-ghost btn-sm" title="Limpar conversa">Limpar</button>
+          </div>
+          <div id="ai-messages" class="ai-messages">
+            <div class="ai-msg ai-msg-bot">
+              Olá! Tenho acesso completo à sua planilha. Posso registrar gastos/receitas, alterar ou desativar lançamentos, tirar dúvidas e sugerir ações financeiras. Como posso ajudar?
+            </div>
+          </div>
+          <form id="ai-chat-form" class="ai-chat-form">
+            <input type="text" id="ai-chat-input" placeholder="Ex: Gastei 45 no almoço hoje no débito..." autocomplete="off" required />
+            <button type="submit" id="ai-send-btn" class="btn-primary">Enviar</button>
+          </form>
+        </section>
+      </div>
     </main>
 
     <!-- Bottom Navigation -->
@@ -196,6 +218,10 @@
       <button type="button" class="nav-btn" data-tab="transactions">
         <span>📋</span>
         <small>Transações</small>
+      </button>
+      <button type="button" class="nav-btn" data-tab="ai">
+        <span>✨</span>
+        <small>IA</small>
       </button>
     </nav>
   </div>
@@ -224,5 +250,6 @@
   </div>
 
   <script src="app.js?v=2"></script>
+  <script src="ai.js?v=1"></script>
 </body>
 </html>

@@ -67,6 +67,7 @@ const tabViews = {
   dashboard: document.getElementById('tab-dashboard'),
   transactions: document.getElementById('tab-transactions'),
   form: document.getElementById('tab-form'),
+  ai: document.getElementById('tab-ai'),
 };
 const navButtons = document.querySelectorAll('.bottom-nav [data-tab]');
 
