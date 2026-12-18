@@ -1479,6 +1479,7 @@ btnLogout.addEventListener('click', () => {
   userEmailEl.textContent = '';
   appScreen.classList.add('hidden');
   loginScreen.classList.remove('hidden');
+  btnBiometricLogin?.classList.add('hidden');
 });
 
 btnRefresh.addEventListener('click', () => loadTransactions());
@@ -1569,29 +1570,31 @@ navButtons.forEach((btn) => {
   });
 });
 
-window.addEventListener('load', async () => {
-  if (window.google?.accounts?.oauth2) {
-    initGoogleAuth();
-  }
+const btnBiometricLogin = document.getElementById('btn-biometric-login');
 
+async function unlockWithBiometrics() {
+  clearLoginError();
   const savedToken = localStorage.getItem(STORAGE_TOKEN_KEY);
   const expiresAt = Number(localStorage.getItem(STORAGE_EXPIRES_KEY) || 0);
-  if (savedToken && Date.now() < expiresAt) {
-    const BiometricAuth = window.Capacitor?.Plugins?.BiometricAuth;
-    if (window.Capacitor?.isNativePlatform?.() && BiometricAuth) {
-      try {
-        const info = await BiometricAuth.checkBiometry();
-        if (info?.isAvailable) {
-          await BiometricAuth.authenticate({
-            reason: 'Desbloqueie para acessar o Gestão de Gastos',
-            allowDeviceCredential: true,
-          });
-        }
-      } catch (err) {
-        showLoginError('Autenticação biométrica cancelada. Faça login novamente.');
-        return;
+  const hasValidToken = Boolean(savedToken && Date.now() < expiresAt);
+  const BiometricAuth = window.Capacitor?.Plugins?.BiometricAuth;
+
+  if (window.Capacitor?.isNativePlatform?.() && BiometricAuth) {
+    try {
+      const info = await BiometricAuth.checkBiometry();
+      if (info?.isAvailable) {
+        await BiometricAuth.authenticate({
+          reason: 'Desbloqueie para acessar o Gestão de Gastos',
+          allowDeviceCredential: true,
+        });
       }
+    } catch (err) {
+      showLoginError('Autenticação biométrica cancelada. Tente novamente ou entre com o Google.');
+      return;
     }
+  }
+
+  if (hasValidToken) {
     accessToken = savedToken;
     userEmailEl.textContent = localStorage.getItem(STORAGE_NAME_KEY) || localStorage.getItem(STORAGE_EMAIL_KEY) || 'Conectado';
     if (!localStorage.getItem(STORAGE_NAME_KEY)) {
@@ -1606,6 +1609,40 @@ window.addEventListener('load', async () => {
     switchTab('dashboard');
     await loadTransactions();
     if (typeof updateAiTabVisibility === 'function') updateAiTabVisibility();
+    return;
+  }
+
+  if (window.Capacitor?.isNativePlatform?.()) {
+    await loginWithNativeGoogle(false);
+  }
+}
+
+if (btnBiometricLogin) {
+  btnBiometricLogin.addEventListener('click', () => {
+    unlockWithBiometrics();
+  });
+}
+
+window.addEventListener('load', async () => {
+  if (window.google?.accounts?.oauth2) {
+    initGoogleAuth();
+  }
+
+  const savedToken = localStorage.getItem(STORAGE_TOKEN_KEY);
+  const expiresAt = Number(localStorage.getItem(STORAGE_EXPIRES_KEY) || 0);
+  const savedEmail = localStorage.getItem(STORAGE_EMAIL_KEY);
+  const hasValidToken = Boolean(savedToken && Date.now() < expiresAt);
+
+  if (window.Capacitor?.isNativePlatform?.() && (hasValidToken || savedEmail)) {
+    if (btnBiometricLogin && window.Capacitor?.Plugins?.BiometricAuth) {
+      btnBiometricLogin.classList.remove('hidden');
+    }
+    await unlockWithBiometrics();
+    return;
+  }
+
+  if (hasValidToken) {
+    await unlockWithBiometrics();
   }
 });
 
