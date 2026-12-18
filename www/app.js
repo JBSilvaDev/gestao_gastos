@@ -479,6 +479,7 @@ function startEdit(tx) {
 function resetForm() {
   txForm.reset();
   txRowIndex.value = '';
+  txDate.value = new Date().toISOString().split('T')[0];
   formTitle.textContent = 'Novo Lançamento';
   btnCancelEdit.classList.add('hidden');
 }
