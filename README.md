@@ -1,0 +1,44 @@
+# Gestão de Gastos 💰
+
+**Gestão de Gastos** é um aplicativo mobile simples, moderno e eficiente para controle de finanças pessoais. Desenvolvido para facilitar o acompanhamento de receitas, despesas, gastos fixos e planejamentos mensais, o app sincroniza suas informações de forma segura na nuvem através do Google Sheets.
+
+---
+
+## 🌟 Principais Funcionalidades
+
+### 📊 Painel Financeiro (Dashboard)
+- **Visão Geral Instantânea:** Acompanhe o total de entradas (receitas), saídas (despesas) e o saldo atual do período selecionado.
+- **Gráficos Interativos:**
+  - **Indicador de Economia:** Gráfico em anel exibindo a porcentagem de renda poupada no mês.
+  - **Top Despesas por Categoria:** Visualização clara das 6 categorias com maiores gastos.
+  - **Receitas vs. Despesas por Período:** Comparativo de entradas e saídas ao longo do tempo.
+- **Modo Privacidade (Olhinho):** Oculte ou exiba os valores numéricos a qualquer momento com um único toque, garantindo privacidade em locais públicos.
+- **Filtro por Período:** Seleção fácil de navegação agrupada por ano e mês ou visualização de todos os períodos.
+
+### 📝 Controle de Lançamentos
+- **Organização por Status:** Divisão clara entre transações **Pendentes** e **Pagos / Recebidos**, com seções recolhíveis para simplificar a visualização.
+- **Categorização Personalizada:** Seleção de categorias frequentes dos últimos meses ou criação instantânea de novas categorias.
+- **Gastos Fixos e Recorrência Automática:**
+  - Marque lançamentos como **Gastos Fixos** para preservar o valor previsto ao quitar.
+  - Ative a **Recorrência Mensal** para que o sistema replique automaticamente os lançamentos frequentes no início de cada novo mês.
+- **Ordenação Cronológica:** Lançamentos ordenados dos mais recentes para os mais antigos.
+
+### 💳 Quitação e Pagamentos
+- **Modal Personalizado de Pagamento:** Ao quitar uma pendência, informe a data real do pagamento/recebimento e ajuste o valor final se houver variações.
+- **Ação de Reversão:** Possibilidade de reverter a quitação de qualquer lançamento e retorná-lo ao status **Pendente**.
+- **Edição e Exclusão Segura:** Edite dados de lançamentos existentes ou realize exclusões de forma transparente.
+
+### 🔐 Segurança e Nuvem
+- **Login com Google:** Autenticação direta com sua conta Google, sem necessidade de senhas adicionais.
+- **Dados no seu Google Sheets:** Todos os seus lançamentos ficam armazenados em uma planilha pessoal no Google Drive, dando a você controle total sobre suas finanças.
+
+---
+
+## 📱 Como Usar o Aplicativo
+
+1. **Acessar o App:** Abra o aplicativo e clique no botão **Entrar com o Google** para se autenticar.
+2. **Navegar pelas Abas:**
+   - **Dashboard:** Visualize resumos, porcentagens de economia e gráficos do mês.
+   - **Transações:** Consulte seus lançamentos divididos entre Pendentes e Pagos/Recebidos, filtre por tipo (Receita/Despesa) e gerencie o status das contas.
+   - **Novo Lançamento (+):** Cadastre novas entradas ou saídas preenchendo valor, categoria, data e observações.
+3. **Quitar um Lançamento:** Na aba Transações, clique em **Pagar** (para despesas) ou **Registrar** (para receitas), confirme a data e valor final e salve.

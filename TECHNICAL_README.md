@@ -1,46 +1,120 @@
 # Documentação Técnica — Gestão de Gastos
 
-Aplicativo mobile de gestão de gastos desenvolvido com **Capacitor** (`@capacitor/core` e `@capacitor/android` v9.2.0) e assets web em `www/`.
+Aplicativo mobile de gestão de gastos desenvolvido com **Capacitor** (`@capacitor/core` e `@capacitor/android` v9.2.0), HTML5, JavaScript (ES6+), CSS3 e **Chart.js** no frontend, integrado com a **API v4 do Google Sheets** como banco de dados em nuvem.
 
 ---
 
-## 1. Estrutura do Projeto
+## 1. Arquitetura & Fluxo de Dados
 
-- `www/`: arquivos estáticos da aplicação web (`webDir` configurado no `capacitor.config.json`).
-- `android/`: projeto nativo Android gerado e sincronizado via Capacitor.
-- `.github/workflows/build-apk.yml`: pipeline de CI no GitHub Actions para geração do APK de debug.
-- `EXTRAS_MD/`: guias auxiliares de configuração (Keystore Android e Google Cloud OAuth).
-- `capacitor.config.json`: configuração do Capacitor (`appId: com.gestaogastos.app`, `appName: Gestão de Gastos`).
+```mermaid
+flowchart TD
+    A[Usuário / Dispositivo] -->|Login Google OAuth 2.0| B[Google Identity Services]
+    B -->|Access Token| C[App Web / Capacitor www/]
+    C -->|GET / PUT / POST| D[Google Sheets API v4]
+    D -->|Persistência em Nuvem| E[(Planilha Base_Dados)]
+
+    subgraph App Front-end
+        C --> F[Gerenciador de Estado local]
+        F --> G[Renderizador de UI - Dashboard / Transações]
+        F --> H[Módulo de Replicação de Recorrência]
+        F --> I[Módulo de Pagamentos / Quitação]
+    end
+```
 
 ---
 
-## 2. Pré-requisitos
+## 2. Estrutura de Arquivos
 
-- **Node.js** 22+
-- **Java JDK** 21 (para builds Android/Gradle)
-- **Android Studio / Android SDK** (para execução local em emulador ou dispositivo)
+- `www/`: código-fonte web do aplicativo (`webDir` do Capacitor).
+  - `www/index.html`: layout responsivo, modais, navegação por abas e scripts CDN (Google GSI, Chart.js).
+  - `www/app.js`: lógica de autenticação, integração com Google Sheets API v4, gráficos Chart.js, cálculo de resumos e gerenciamento de transações.
+  - `www/styles.css`: estilos de UI, modo escuro, botões, modais e componentes responsivos.
+- `android/`: projeto nativo Android gerado e sincronizado pelo Capacitor.
+- `capacitor.config.json`: configurações do Capacitor (`appId: com.gestaogastos.app`, `appName: Gestão de Gastos`).
+- `.github/workflows/build-apk.yml`: pipeline CI/CD de build automático do APK Android via GitHub Actions.
+- `EXTRAS_MD/`: guias auxiliares de infraestrutura:
+  - `GOOGLE_CLOUD_OAUTH.md`: guia de configuração do projeto Google Cloud Console e escopos OAuth.
+  - `KEYSTORE_GUIDE.md`: guia para geração e assinatura de Keystore Android para distribuição.
 
 ---
 
-## 3. Comandos Principais
+## 3. Estrutura da Base de Dados (`Base_Dados`)
+
+A aplicação utiliza a aba `Base_Dados` do Google Sheets como tabela relacional. As colunas (A a S) seguem o seguinte esquema:
+
+| Coluna | Campo | Tipo | Descrição / Regras |
+| :---: | :--- | :---: | :--- |
+| **A** | `UUID` | String | Identificador único (`crypto.randomUUID()`). |
+| **B** | `Data` | String | Data de referência no formato `DD/MM/YYYY`. |
+| **C** | `AnoMes` | String | Ano e mês no formato `YYYY-MM`. |
+| **D** | `Ciclo` | String | `Dia 15` (dia <= 15) ou `Dia 30` (dia > 15). |
+| **E** | `Tipo` | String | `Entrada` (Receita) ou `Saída` (Despesa). |
+| **F** | `Categoria` | String | Categoria do lançamento (ex: Alimentação, Moradia). |
+| **G** | `Descrição` | String | Nome ou descrição do lançamento. |
+| **H** | `Valor_Original` | Number | Valor previsto / cadastrado inicialmente. |
+| **I** | `Valor_Final` | Number | Valor efetivamente pago / recebido. |
+| **J** | `Taxa_Desconto` | Number | Taxas ou descontos aplicados (padrão `0`). |
+| **K** | `Status` | String | `Pendente`, `Pago` ou `Recebido`. |
+| **L** | `Observação` | String | Notas auxiliares do lançamento. |
+| **M** | `Gasto_Fixo` | Boolean | `TRUE` ou `FALSE`. Se `TRUE`, oculta input de valor final no modal de pagamento. |
+| **N** | `Data_Pagamento` | String | Data efetiva do pagamento/recebimento (`DD/MM/YYYY`). |
+| **O** | `Recorrencia` | Boolean | `TRUE` se deve replicar no mês seguinte. Marcado como `FALSE` na origem após replicação. |
+| **P** | `Ativo` | Boolean | `TRUE` (ativo) ou `FALSE` (exclusão lógica). |
+| **Q** | `Created_At` | String | Data/hora de criação (`DD/MM/YYYY HH:mm:ss`). |
+| **R** | `Updated_At` | String | Data/hora da última atualização (`DD/MM/YYYY HH:mm:ss`). |
+| **S** | `Created_By` | String | E-mail do usuário responsável pelo cadastro. |
+
+---
+
+## 4. Regras de Negócio & Lógicas Internas
+
+### 🔄 Replicação de Recorrência (`replicateRecurringTransactions`)
+- Ao carregar lançamentos, o app verifica se há lançamentos com `Recorrencia = TRUE` em meses anteriores que ainda não existem no mês atual.
+- As novas linhas são inseridas na planilha usando o método `insertDimension` da Google Sheets API v4 para expandir dinamicamente a tabela formatada.
+- A linha de origem tem a coluna `Recorrencia` atualizada para `FALSE` para evitar duplicações.
+
+### 💳 Quitação e Reversão (`informPayment` e `revertPayment`)
+- **Quitação:** Atualiza as colunas `Valor_Final` (Coluna I), `Status` (Coluna K = `Pago` ou `Recebido`), `Data_Pagamento` (Coluna N) e `Updated_At` (Coluna R) via `batchUpdate`.
+- **Reversão:** Limpa `Valor_Final` e `Data_Pagamento`, retornando o `Status` para `Pendente`.
+
+### 🗑️ Exclusão Lógica (`deleteTransaction`)
+- Atualiza a coluna `Ativo` (Coluna P) para `FALSE` e grava a data em `Updated_At` (Coluna R). O app ignora qualquer linha com `Ativo = FALSE` na leitura.
+
+---
+
+## 5. Pré-requisitos & Configuração
+
+- **Node.js**: 22+
+- **Java JDK**: 21 (Temurin) para compilação Android/Gradle.
+- **Android Studio / Android SDK**: para execução e testes locais no emulador/dispositivo.
+
+### Credenciais OAuth & Google Sheets
+- **Client ID Google OAuth**: configurado na constante `GOOGLE_CLIENT_ID` em `www/app.js`.
+- **ID da Planilha**: configurado em `SPREADSHEET_ID` em `www/app.js`.
+- **Escopos Utilizados**: `https://www.googleapis.com/auth/spreadsheets` e `https://www.googleapis.com/auth/userinfo.email`.
+
+---
+
+## 6. Comandos Principais
 
 ```powershell
 # Instalar dependências
 npm install
 
-# Sincronizar assets web com o projeto Android
+# Sincronizar assets web (www/) com a plataforma Android
 npm run cap:sync
 
-# Abrir o projeto no Android Studio
+# Abrir o projeto nativo no Android Studio
 npm run cap:open
 ```
 
 ---
 
-## 4. Build & CI/CD (GitHub Actions)
+## 7. Build & CI/CD (GitHub Actions)
 
-O workflow `.github/workflows/build-apk.yml` é disparado em `push` para `main` ou manualmente via `workflow_dispatch`:
-1. Configura Node.js 22 e Java JDK 21 (Temurin).
+O workflow `.github/workflows/build-apk.yml` é acionado automaticamente em `push` para a branch `main` ou via execução manual (`workflow_dispatch`):
+1. Configura Node.js 22 e JDK 21 (Temurin).
 2. Executa `npm ci`, `npm run build` e `npx cap sync android`.
-3. Executa `./gradlew assembleDebug` em `android/`.
-4. Publica o artefato `gestao-gastos-debug-apk` (`android/app/build/outputs/apk/debug/app-debug.apk`).
+3. Executa `./gradlew assembleDebug` dentro do diretório `android/`.
+4. Gera e armazena o artefato `gestao-gastos-debug-apk` (`android/app/build/outputs/apk/debug/app-debug.apk`).
+
