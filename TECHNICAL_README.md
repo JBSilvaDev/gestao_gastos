@@ -38,7 +38,7 @@ flowchart TD
   - `www/styles.css`: estilos de UI, tema claro (`:root`) e escuro (`[data-theme="dark"]`) com tokens semânticos de contraste, botões, modais e componentes responsivos.
 - `android/`: projeto nativo Android gerado e sincronizado pelo Capacitor.
 - `capacitor.config.json`: configurações do Capacitor (`appId: com.gestaogastos.app`, `appName: Gestão de Gastos`).
-- `.github/workflows/build-apk.yml`: pipeline CI/CD de build automático do APK Android via GitHub Actions.
+- `.github/workflows/build-apk.yml`: pipeline CI/CD de build automático do APK Android via GitHub Actions, com upload em Artifacts e publicação automática na aba **Releases** (`gestao-gastos.apk`).
 - `EXTRAS_MD/`: guias auxiliares de infraestrutura:
   - `GOOGLE_CLOUD_OAUTH.md`: guia de configuração do projeto Google Cloud Console e escopos OAuth.
   - `KEYSTORE_GUIDE.md`: guia para geração e assinatura de Keystore Android para distribuição.
