@@ -361,6 +361,18 @@ function initAiChat() {
 
   if (!form || !input) return;
 
+  const autoResize = () => {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 120) + 'px';
+  };
+  input.addEventListener('input', autoResize);
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      form.requestSubmit();
+    }
+  });
+
   if (clearBtn) {
     clearBtn.addEventListener('click', () => {
       aiChatHistory = [];
@@ -380,6 +392,7 @@ function initAiChat() {
     if (!text) return;
 
     input.value = '';
+    input.style.height = 'auto';
     appendAiMessage(text, 'user');
     aiChatHistory.push({ role: 'user', text });
 
