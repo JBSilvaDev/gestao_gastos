@@ -344,9 +344,9 @@ async function replicateRecurringTransactions(allTransactions) {
 
     const uuid = crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random());
     const tipoPlanilha = tx.type === 'Receita' ? 'Entrada' : 'Saída';
-    const status = tipoPlanilha === 'Entrada' ? 'Recebido' : 'Pago';
+    const status = 'Pendente';
     const valorOriginal = tx.gastoFixo ? tx.valOrig : '';
-    const valorFinal = tx.gastoFixo ? tx.valOrig : '';
+    const valorFinal = '';
     const createdBy = loggedEmail && loggedEmail !== 'Conectado' ? loggedEmail : (tx.createdBy || '');
 
     newRows.push([
