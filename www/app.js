@@ -864,6 +864,7 @@ async function saveTransaction(e) {
 const paymentModal = document.getElementById('payment-modal');
 const paymentModalTitle = document.getElementById('payment-modal-title');
 const paymentModalDesc = document.getElementById('payment-modal-desc');
+const paymentModalOrig = document.getElementById('payment-modal-orig');
 const paymentForm = document.getElementById('payment-form');
 const paymentDateInput = document.getElementById('payment-date');
 const paymentAmountGroup = document.getElementById('payment-amount-group');
@@ -890,6 +891,7 @@ function informPayment(tx) {
   const isIncome = tx.type === 'Receita';
   paymentModalTitle.textContent = isIncome ? 'Registrar Recebimento' : 'Informar Pagamento';
   paymentModalDesc.textContent = `${tx.desc} (${tx.category})`;
+  paymentModalOrig.textContent = `Valor original: ${formatBRL(tx.valOrig)}`;
 
   const todayIso = new Date().toISOString().slice(0, 10);
   paymentDateInput.value = tx.dataPagamento ? toInputDate(tx.dataPagamento) : todayIso;
