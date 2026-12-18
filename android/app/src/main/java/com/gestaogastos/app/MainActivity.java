@@ -14,10 +14,11 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.BridgeWebChromeClient;
+import ee.forgr.capacitor_social_login.ModifiedMainActivityForSocialLoginPlugin;
 import java.util.ArrayList;
 import java.util.List;
 
-public class MainActivity extends BridgeActivity {
+public class MainActivity extends BridgeActivity implements ModifiedMainActivityForSocialLoginPlugin {
     private static final int REQUEST_RUNTIME_PERMISSIONS = 1001;
 
     @Override
@@ -88,4 +89,7 @@ public class MainActivity extends BridgeActivity {
             }
         }
     }
+
+    @Override
+    public void IHaveModifiedTheMainActivityForTheUseWithSocialLoginPlugin() {}
 }
