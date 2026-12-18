@@ -75,6 +75,8 @@ const tabViews = {
 };
 const navButtons = document.querySelectorAll('[data-tab]');
 
+const navFab = document.querySelector('.nav-fab');
+
 function switchTab(tabName) {
   Object.entries(tabViews).forEach(([key, el]) => {
     el.classList.toggle('hidden', key !== tabName);
@@ -82,6 +84,9 @@ function switchTab(tabName) {
   navButtons.forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === tabName);
   });
+  if (navFab) {
+    navFab.classList.toggle('hidden', tabName === 'form' || tabName === 'ai');
+  }
 }
 
 function formatBRL(value) {
@@ -672,24 +677,41 @@ function renderCharts(periodList, savingsPct) {
     },
   });
 
-  // 3. Receitas vs Despesas por Período (respeita o filtro selecionado)
+  // 3. Receitas vs Despesas por Período (ordenado cronologicamente; agrupa por mês em "Todos")
   const periodsMap = {};
+  const isAllPeriods = selectedPeriod === 'Todos';
   periodList.forEach((t) => {
-    const key = t.date || 'Sem data';
-    if (!periodsMap[key]) periodsMap[key] = { income: 0, expense: 0 };
-    if (t.type === 'Receita') periodsMap[key].income += t.amount;
-    else periodsMap[key].expense += t.amount;
+    let sortKey = '9999-99-99';
+    let label = t.date || 'Sem data';
+    if (isAllPeriods) {
+      const anoMes = getTxAnoMes(t);
+      if (/^\d{4}-\d{2}$/.test(anoMes)) {
+        sortKey = anoMes;
+        const [y, m] = anoMes.split('-');
+        label = `${m}/${y}`;
+      }
+    } else {
+      const match = String(t.date || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      if (match) {
+        sortKey = `${match[3]}-${match[2]}-${match[1]}`;
+        label = `${match[1]}/${match[2]}`;
+      }
+    }
+    if (!periodsMap[sortKey]) periodsMap[sortKey] = { label, income: 0, expense: 0 };
+    if (t.type === 'Receita') periodsMap[sortKey].income += t.amount;
+    else periodsMap[sortKey].expense += t.amount;
   });
 
-  const periodLabels = Object.keys(periodsMap);
+  const sortedPeriodKeys = Object.keys(periodsMap).sort();
+  const periodLabels = sortedPeriodKeys.map((k) => periodsMap[k].label);
   if (periodsChart) periodsChart.destroy();
   periodsChart = new Chart(document.getElementById('chart-periods'), {
     type: 'bar',
     data: {
       labels: periodLabels,
       datasets: [
-        { label: 'Receitas', data: periodLabels.map((k) => periodsMap[k].income), backgroundColor: '#22c55e', borderRadius: 6 },
-        { label: 'Despesas', data: periodLabels.map((k) => periodsMap[k].expense), backgroundColor: '#ef4444', borderRadius: 6 },
+        { label: 'Receitas', data: sortedPeriodKeys.map((k) => periodsMap[k].income), backgroundColor: '#22c55e', borderRadius: 6 },
+        { label: 'Despesas', data: sortedPeriodKeys.map((k) => periodsMap[k].expense), backgroundColor: '#ef4444', borderRadius: 6 },
       ],
     },
     options: {
@@ -1084,8 +1106,34 @@ async function revertPayment(tx) {
   }
 }
 
+function askDeleteConfirmation() {
+  const modal = document.getElementById('delete-modal');
+  const cancelBtn = document.getElementById('delete-cancel-btn');
+  const confirmBtn = document.getElementById('delete-confirm-btn');
+  if (!modal || !cancelBtn || !confirmBtn) return Promise.resolve(false);
+
+  return new Promise((resolve) => {
+    const cleanup = (result) => {
+      modal.classList.add('hidden');
+      cancelBtn.removeEventListener('click', onCancel);
+      confirmBtn.removeEventListener('click', onConfirm);
+      modal.removeEventListener('click', onOverlay);
+      resolve(result);
+    };
+    const onCancel = () => cleanup(false);
+    const onConfirm = () => cleanup(true);
+    const onOverlay = (e) => { if (e.target === modal) cleanup(false); };
+
+    cancelBtn.addEventListener('click', onCancel);
+    confirmBtn.addEventListener('click', onConfirm);
+    modal.addEventListener('click', onOverlay);
+    modal.classList.remove('hidden');
+  });
+}
+
 async function deleteTransaction(rowIndex) {
-  if (!confirm('Deseja excluir este lançamento?')) return;
+  const confirmed = await askDeleteConfirmation();
+  if (!confirmed) return;
   setStatus('Excluindo...');
   try {
     const ativoRange = encodeURIComponent(`${SHEET_NAME}!P${rowIndex}`);

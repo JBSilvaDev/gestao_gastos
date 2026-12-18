@@ -116,12 +116,14 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
 - As novas linhas são inseridas na planilha usando o método `insertDimension` da Google Sheets API v4 para expandir dinamicamente a tabela formatada.
 - A linha de origem tem a coluna `Recorrencia` atualizada para `FALSE` para evitar duplicações.
 
-### 💳 Quitação e Reversão (`informPayment` e `revertPayment`)
+### 💳 Quitação, Reversão e Exclusão (`informPayment`, `revertPayment` e `deleteTransaction`)
 - **Quitação:** Atualiza as colunas `Valor_Final` (Coluna I), `Status` (Coluna K = `Pago` ou `Recebido`), `Data_Pagamento` (Coluna N) e `Updated_At` (Coluna R) via `batchUpdate`.
 - **Reversão:** Limpa `Valor_Final` e `Data_Pagamento`, retornando o `Status` para `Pendente`.
+- **Exclusão Lógica e Modal Assíncrono:** Exibe modal personalizado de confirmação (`askDeleteConfirmation`) baseado em `Promise`. Ao confirmar, atualiza a coluna `Ativo` (Coluna P) para `FALSE` e grava `Updated_At` (Coluna R). O app ignora qualquer linha com `Ativo = FALSE` na leitura.
 
-### 🗑️ Exclusão Lógica (`deleteTransaction`)
-- Atualiza a coluna `Ativo` (Coluna P) para `FALSE` e grava a data em `Updated_At` (Coluna R). O app ignora qualquer linha com `Ativo = FALSE` na leitura.
+### 📱 Ajustes de Layout e Safe Area Insets
+- **Respeito a Telas com Notch (`styles.css`):** Uso de `env(safe-area-inset-top)` e `env(safe-area-inset-bottom)` no cabeçalho e na barra de navegação inferior para perfeita renderização em aparelhos modernos.
+- **Interação Mobile:** Utilização de `touch-action: manipulation` para evitar conflitos de rolagem e ocultação de barras de rolagem nativas via CSS.
 
 ---
 
