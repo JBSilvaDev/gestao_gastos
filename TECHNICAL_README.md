@@ -89,9 +89,9 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
 ### 🤖 Módulo de Inteligência Artificial Gemini (`www/ai.js`)
 - **Busca Dinâmica de Chaves:** O app recupera a chave de API cadastrada para o e-mail do usuário logado na aba `API_Keys`.
 - **Fallback Automático entre Modelos:** Tenta realizar a chamada na API do Google Gemini utilizando em sequência a lista de modelos:
-  1. `gemini-4-hydrogen`
-  2. `gemini-3.8-flash`
-  3. `gemini-3.5-flash-lite`
+  1. `gemini-3.5-flash-lite`
+  2. `gemini-4-hydrogen`
+  3. `gemini-3.8-flash`
   4. `gemini-decision-2`
   5. `gemini-2.5-flash-lite`
 - **Controle de Sessão e UX:**
