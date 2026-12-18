@@ -13,7 +13,7 @@ const CHART_COLORS = ['#f59e0b', '#8b5cf6', '#ef4444', '#3b82f6', '#ec4899', '#1
 let tokenClient = null;
 let accessToken = null;
 let transactions = [];
-let hideValues = false;
+let hideValues = true;
 let selectedPeriod = 'Mês atual + anterior';
 
 let savingsChart = null;
@@ -401,9 +401,9 @@ function renderCharts(periodList, savingsPct) {
     },
   });
 
-  // 3. Receitas vs Despesas por Período (sempre mostra todos os períodos)
+  // 3. Receitas vs Despesas por Período (respeita o filtro selecionado)
   const periodsMap = {};
-  transactions.forEach((t) => {
+  periodList.forEach((t) => {
     const key = t.date || 'Sem data';
     if (!periodsMap[key]) periodsMap[key] = { income: 0, expense: 0 };
     if (t.type === 'Receita') periodsMap[key].income += t.amount;
