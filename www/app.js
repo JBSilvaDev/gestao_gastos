@@ -603,10 +603,37 @@ async function saveTransaction(e) {
         { method: 'PUT', body: JSON.stringify({ values }) }
       );
     } else {
-      const range = encodeURIComponent(`${SHEET_NAME}!A:R`);
+      // Insere uma linha dentro da tabela (antes da última linha) para o Sheets expandir a tabela automaticamente
+      const lastRow = transactions.length
+        ? Math.max(...transactions.map((t) => t.rowIndex))
+        : 2;
+
       await sheetsFetch(
-        `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}:append?valueInputOption=USER_ENTERED`,
-        { method: 'POST', body: JSON.stringify({ values }) }
+        `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            requests: [
+              {
+                insertDimension: {
+                  range: {
+                    sheetId: SHEET_GID,
+                    dimension: 'ROWS',
+                    startIndex: lastRow - 1,
+                    endIndex: lastRow,
+                  },
+                  inheritFromBefore: true,
+                },
+              },
+            ],
+          }),
+        }
+      );
+
+      const range = encodeURIComponent(`${SHEET_NAME}!A${lastRow}:R${lastRow}`);
+      await sheetsFetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
+        { method: 'PUT', body: JSON.stringify({ values }) }
       );
     }
     resetForm();
