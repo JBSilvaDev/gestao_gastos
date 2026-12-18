@@ -172,11 +172,16 @@ npm run cap:open
 
 ---
 
-## 7. Build & CI/CD (GitHub Actions)
+## 7. Build, Versionamento & CI/CD (GitHub Actions)
 
 O workflow `.github/workflows/build-apk.yml` é acionado automaticamente em `push` para a branch `main` ou via execução manual (`workflow_dispatch`):
-1. Configura Node.js 22 e JDK 21 (Temurin).
+1. Configura Node.js 24 (exigido pelo `@capacitor/cli` v9) e JDK 21 (Temurin).
 2. Executa `npm ci`, `npm run build` e `npx cap sync android`.
-3. Executa `./gradlew assembleDebug` dentro do diretório `android/`.
-4. Gera e armazena o artefato `gestao-gastos-debug-apk` (`android/app/build/outputs/apk/debug/app-debug.apk`).
+3. Resolve a versão a partir do `package.json` e define `VERSION_NAME`, `VERSION_CODE` (`${{ github.run_number }}`) e `RELEASE_TAG` (`v<version>.<run_number>`).
+4. Executa `./gradlew assembleDebug` dentro de `android/` injetando `VERSION_CODE` e `VERSION_NAME` para o `android/app/build.gradle`.
+5. Disponibiliza `gestao-gastos.apk` nos **Artifacts** e publica automaticamente na aba **Releases** do GitHub.
+
+### Como atualizar a versão do app
+- **Builds via GitHub Actions:** altere apenas o campo `"version"` em `package.json` (ex: `"1.0.1"`). O workflow atualiza automaticamente o `versionName`, incrementa o `versionCode` pelo `github.run_number` (permitindo instalar atualizações por cima da versão anterior no Android) e cria a tag no GitHub Releases.
+- **Builds locais (Android Studio / Gradle direto):** caso compile localmente sem as variáveis `VERSION_CODE` e `VERSION_NAME`, os valores padrão de fallback estão em `android/app/build.gradle` (`versionCode` e `versionName`).
 
