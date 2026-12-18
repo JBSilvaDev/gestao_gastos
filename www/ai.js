@@ -2,9 +2,9 @@
 const AI_KEYS_SHEET = 'API_Keys';
 
 const AI_MODELS = [
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', role: 'Parsing Estruturado' },
   { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', role: 'Assistente Conversacional' },
   { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', role: 'Análises' },
-  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', role: 'Parsing Estruturado' },
   { id: 'gemini-decision-2', label: 'Gemini Decision 2', role: 'Categorização' },
   { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite', role: 'Fallback Econômico' },
 ];
@@ -374,7 +374,25 @@ function initAiChat() {
   let audioChunks = [];
   let isRecording = false;
 
-  async function processAiRequest(displayText, promptText, audioData = null) {
+  async function notifyActionFinished(actionText) {
+  if (!('Notification' in window)) {
+    console.warn('[AI] API de Notification não suportada neste navegador.');
+    return;
+  }
+  try {
+    if (Notification.permission === 'default') {
+      await Notification.requestPermission();
+    }
+    console.log('[AI] Notification.permission:', Notification.permission);
+    if (Notification.permission === 'granted') {
+      const n = new Notification('Gestão de Gastos', { body: actionText });
+      n.onerror = (err) => console.error('[AI] Erro ao exibir notificação:', err);
+    }
+  } catch (err) {
+    console.error('[AI] Erro na notificação:', err);
+  }
+}
+async function processAiRequest(displayText, promptText, audioData = null) {
     if (aiIsProcessing) return;
     appendAiMessage(displayText, 'user');
     aiChatHistory.push({ role: 'user', text: displayText });
@@ -383,6 +401,8 @@ function initAiChat() {
     if (sendBtn) sendBtn.disabled = true;
     if (micBtn) micBtn.disabled = true;
     const loadingEl = appendAiMessage('Analisando...', 'bot');
+    let wakeLock = null;
+    try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (_) {}
 
     try {
       const { parsed, modelUsed } = await callGeminiWithFallback(
@@ -401,12 +421,15 @@ function initAiChat() {
       if (Array.isArray(parsed.actions) && parsed.actions.length > 0) {
         const logs = await executeAiActions(parsed.actions);
         for (const log of logs) {
-          appendAiMessage("✓ " + log, 'action');
+          const actionMsg = "✓ " + log;
+          appendAiMessage(actionMsg, 'action');
+          notifyActionFinished(actionMsg);
         }
       }
     } catch (err) {
       if (loadingEl) loadingEl.textContent = err.message;
     } finally {
+      try { await wakeLock?.release(); } catch (_) {}
       aiIsProcessing = false;
       if (sendBtn) sendBtn.disabled = false;
       if (micBtn) micBtn.disabled = false;
@@ -500,37 +523,7 @@ function initAiChat() {
 
     input.value = '';
     input.style.height = 'auto';
-    appendAiMessage(text, 'user');
-    aiChatHistory.push({ role: 'user', text });
-
-    aiIsProcessing = true;
-    if (sendBtn) sendBtn.disabled = true;
-    const loadingEl = appendAiMessage('Analisando...', 'bot');
-
-    try {
-      const { parsed, modelUsed } = await callGeminiWithFallback(text, (status) => {
-        if (loadingEl) loadingEl.textContent = `Analisando...\n[${status}]`;
-      });
-      if (badge) badge.textContent = `Modelo ativo: ${modelUsed}`;
-
-      const replyText = parsed.reply || 'Pronto!';
-      if (loadingEl) loadingEl.textContent = replyText;
-      aiChatHistory.push({ role: 'model', text: replyText });
-
-      if (Array.isArray(parsed.actions) && parsed.actions.length > 0) {
-        const logs = await executeAiActions(parsed.actions);
-        for (const log of logs) {
-          appendAiMessage(`✓ ${log}`, 'action');
-        }
-      }
-    } catch (err) {
-      if (loadingEl) loadingEl.textContent = err.message;
-    } finally {
-      aiIsProcessing = false;
-      if (sendBtn) sendBtn.disabled = false;
-      input.focus();
-    }
+    await processAiRequest(text, text);
   });
 }
-
 document.addEventListener('DOMContentLoaded', initAiChat);

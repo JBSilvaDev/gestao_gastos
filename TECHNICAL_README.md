@@ -94,6 +94,10 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
   3. `gemini-3.5-flash-lite`
   4. `gemini-decision-2`
   5. `gemini-2.5-flash-lite`
+- **Controle de Sessão e UX:**
+  - **Screen Wake Lock API:** Solicita `navigator.wakeLock.request('screen')` durante requisições de IA para impedir o bloqueio de tela do dispositivo.
+  - **Notificações de Conclusão:** Dispara `Notification` do navegador/sistema (`notifyActionFinished`) ao concluir ações na planilha.
+  - **Entrada de Áudio:** Suporte a captura de voz via microfone (`MediaRecorder`) para envio de áudio e comandos por voz.
 - **Execução de Ações Estruturadas (`executeAiActions`):**
   - `insert`: adiciona novos lançamentos na planilha respeitando a inserção via `insertDimension`.
   - `update`: atualiza colunas de lançamentos existentes com base no `rowIndex`.
@@ -118,6 +122,13 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
 - **Node.js**: 22+
 - **Java JDK**: 21 (Temurin) para compilação Android/Gradle.
 - **Android Studio / Android SDK**: para execução e testes locais no emulador/dispositivo.
+
+### Permissões Nativas do Android (`AndroidManifest.xml`)
+- `INTERNET`: acesso à API do Google Sheets e serviços Gemini.
+- `WAKE_LOCK`: permite manter o processador/tela ativos durante requisições da IA.
+- `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: evita encerramento do processo em segundo plano por otimização de bateria.
+- `POST_NOTIFICATIONS`: envio de notificações de conclusão de ações financeiras da IA.
+- `RECORD_AUDIO`: captura de voz do microfone para mensagens de áudio na IA.
 
 ### Credenciais OAuth & Google Sheets
 - **Client ID Google OAuth**: configurado na constante `GOOGLE_CLIENT_ID` em `www/app.js`.
