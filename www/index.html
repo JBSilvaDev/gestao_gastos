@@ -145,13 +145,21 @@
               </label>
               <label>
                 Categoria
-                <input type="text" id="tx-category" placeholder="Ex: Alimentação, Moradia" required />
+                <select id="tx-category" required>
+                  <option value="">Selecione...</option>
+                  <option value="__new__">+ Nova categoria...</option>
+                </select>
+                <input type="text" id="tx-category-new" class="hidden" placeholder="Nome da nova categoria" />
               </label>
             </div>
             <div class="form-row">
               <label>
                 Valor (R$)
                 <input type="number" id="tx-amount" step="0.01" min="0.01" placeholder="0,00" required />
+              </label>
+              <label>
+                Observação
+                <input type="text" id="tx-obs" placeholder="Opcional" />
               </label>
             </div>
             <div class="form-actions">

@@ -2,7 +2,7 @@ const GOOGLE_CLIENT_ID = '624418514831-6qnj6tr42vb7dvom3ik7n0kc87gua220.apps.goo
 const GOOGLE_SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email';
 const SPREADSHEET_ID = '15W20bARXrzi-pmdkGk5TTFyZbceGfHdBZibFfptjh8w';
 const SHEET_NAME = 'Base_Dados';
-const SHEET_GID = 2025863322;
+const SHEET_GID = 1001;
 
 const STORAGE_TOKEN_KEY = 'gg_access_token';
 const STORAGE_EXPIRES_KEY = 'gg_token_expires_at';
@@ -46,7 +46,9 @@ const txDate = document.getElementById('tx-date');
 const txType = document.getElementById('tx-type');
 const txDesc = document.getElementById('tx-desc');
 const txCategory = document.getElementById('tx-category');
+const txCategoryNew = document.getElementById('tx-category-new');
 const txAmount = document.getElementById('tx-amount');
+const txObs = document.getElementById('tx-obs');
 const btnCancelEdit = document.getElementById('btn-cancel-edit');
 
 const filterType = document.getElementById('filter-type');
@@ -172,6 +174,35 @@ function selectPeriod(val) {
   renderAll();
 }
 
+function populateCategories() {
+  const fixedActive = transactions.filter(
+    (t) => t.type === 'Despesa' && t.ativo && t.gastoFixo.toLowerCase() === 'fixo' && t.category
+  );
+  const source = fixedActive.length
+    ? fixedActive
+    : transactions.filter((t) => t.type === 'Despesa' && t.ativo && t.category);
+
+  const categories = [...new Set(source.map((t) => t.category))].sort((a, b) =>
+    a.localeCompare(b, 'pt-BR')
+  );
+  const current = txCategory.value;
+  txCategory.innerHTML = '<option value="">Selecione...</option>';
+  categories.forEach((cat) => {
+    const opt = document.createElement('option');
+    opt.value = cat;
+    opt.textContent = cat;
+    txCategory.appendChild(opt);
+  });
+  const newOpt = document.createElement('option');
+  newOpt.value = '__new__';
+  newOpt.textContent = '+ Nova categoria...';
+  txCategory.appendChild(newOpt);
+
+  if (current && (categories.includes(current) || current === '__new__')) {
+    txCategory.value = current;
+  }
+}
+
 function populatePeriods() {
   const monthKeys = new Set();
   transactions.forEach((t) => {
@@ -257,7 +288,7 @@ function isUUID(str) {
 async function loadTransactions() {
   setStatus('Carregando lançamentos...');
   try {
-    const range = encodeURIComponent(`${SHEET_NAME}!A1:I`);
+    const range = encodeURIComponent(`${SHEET_NAME}!A1:R`);
     const data = await sheetsFetch(
       `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}`
     );
@@ -267,36 +298,50 @@ async function loadTransactions() {
 
     for (let idx = 1; idx < rows.length; idx++) {
       const row = rows[idx];
-      if (!row || row.length < 6) continue;
+      if (!row || row.length < 8) continue;
 
+      const ativo = (row[15] || 'TRUE').trim().toUpperCase() !== 'FALSE';
+      if (!ativo) continue;
+
+      const uuid = (row[0] || '').trim();
       const date = (row[1] || '').trim();
       const anoMes = (row[2] || '').trim();
       const ciclo = (row[3] || '').trim();
       const rawType = (row[4] || '').trim().toLowerCase();
       const type = rawType.startsWith('entrad') || rawType.startsWith('receit') ? 'Receita' : 'Despesa';
-      const desc = (row[5] || '').trim();
-      const col6 = (row[6] || '').trim();
-      const col7 = (row[7] || '').trim();
-      const col8 = (row[8] || '').trim();
-
-      // Detecta qual coluna tem o valor (F/G/H)
-      const amount = parseBRL(col7) || parseBRL(col6) || parseBRL(col8);
-      const category = col7 && !parseBRL(col6) ? col6 : ciclo || anoMes || type;
+      const category = (row[5] || '').trim();
+      const desc = (row[6] || '').trim();
+      const valOrig = parseBRL(row[7]);
+      const valFinal = parseBRL(row[8]);
+      const amount = valFinal > 0 ? valFinal : valOrig;
+      const status = (row[10] || '').trim();
+      const obs = (row[11] || '').trim();
+      const gastoFixo = (row[12] || '').trim();
+      const createdAt = (row[16] || '').trim();
 
       if (!desc && amount === 0) continue;
 
       parsed.push({
         rowIndex: idx + 1,
-        date: date || anoMes,
+        uuid,
+        date,
+        anoMes,
+        ciclo,
         type,
+        category: category || type,
         desc: desc || category,
-        category,
         amount,
+        status,
+        obs,
+        gastoFixo,
+        ativo,
+        createdAt,
       });
     }
 
     transactions = parsed;
     populatePeriods();
+    populateCategories();
     renderAll();
     setStatus(transactions.length ? '' : 'Nenhum lançamento encontrado.');
   } catch (err) {
@@ -355,12 +400,13 @@ function renderCharts(periodList, savingsPct) {
     },
   });
 
-  // 2. Principais Despesas (Top 6) + Legenda lateral
+  // 2. Despesas por Categoria (Top 6) + Legenda lateral
   const expenseMap = {};
   periodList
     .filter((t) => t.type === 'Despesa' && t.amount > 0)
     .forEach((t) => {
-      expenseMap[t.desc] = (expenseMap[t.desc] || 0) + t.amount;
+      const key = t.category || t.desc;
+      expenseMap[key] = (expenseMap[key] || 0) + t.amount;
     });
 
   const topExpenses = Object.entries(expenseMap)
@@ -464,13 +510,34 @@ function renderList() {
   });
 }
 
+function toInputDate(brDate) {
+  const m = String(brDate || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : brDate;
+}
+
+function toBrDate(isoDate) {
+  const m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : isoDate;
+}
+
+function formatNowBr() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
 function startEdit(tx) {
   txRowIndex.value = tx.rowIndex;
-  txDate.value = tx.date;
+  txRowIndex.dataset.uuid = tx.uuid || '';
+  txRowIndex.dataset.createdAt = tx.createdAt || '';
+  txDate.value = toInputDate(tx.date);
   txType.value = tx.type;
   txDesc.value = tx.desc;
   txCategory.value = tx.category;
+  txCategoryNew.classList.add('hidden');
+  txCategoryNew.required = false;
   txAmount.value = tx.amount;
+  txObs.value = tx.obs || '';
   formTitle.textContent = 'Editar Lançamento';
   btnCancelEdit.classList.remove('hidden');
   switchTab('form');
@@ -479,32 +546,64 @@ function startEdit(tx) {
 function resetForm() {
   txForm.reset();
   txRowIndex.value = '';
+  txRowIndex.dataset.uuid = '';
+  txRowIndex.dataset.createdAt = '';
   txDate.value = new Date().toISOString().split('T')[0];
+  txCategoryNew.classList.add('hidden');
+  txCategoryNew.required = false;
   formTitle.textContent = 'Novo Lançamento';
   btnCancelEdit.classList.add('hidden');
 }
 
 async function saveTransaction(e) {
   e.preventDefault();
+  const categoryValue =
+    txCategory.value === '__new__' ? txCategoryNew.value.trim() : txCategory.value.trim();
+
+  const iso = txDate.value;
+  const brDate = toBrDate(iso);
+  const anoMes = iso ? iso.slice(0, 7) : '';
+  const day = iso ? parseInt(iso.slice(8, 10), 10) : 15;
+  const ciclo = day <= 15 ? 'Dia 15' : 'Dia 30';
+  const tipoPlanilha = txType.value === 'Receita' ? 'Entrada' : 'Saída';
+  const amountVal = parseFloat(txAmount.value);
+  const nowBr = formatNowBr();
+  const uuid = txRowIndex.dataset.uuid || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
+  const createdAt = txRowIndex.dataset.createdAt || nowBr;
+  const status = tipoPlanilha === 'Entrada' ? 'Recebido' : 'Pago';
+
   const values = [[
-    txDate.value,
-    txType.value,
+    uuid,
+    brDate,
+    anoMes,
+    ciclo,
+    tipoPlanilha,
+    categoryValue,
     txDesc.value.trim(),
-    txCategory.value.trim(),
-    parseFloat(txAmount.value),
+    amountVal,
+    amountVal,
+    0,
+    status,
+    txObs.value.trim(),
+    '',
+    '',
+    '',
+    'TRUE',
+    createdAt,
+    nowBr,
   ]];
 
   setStatus('Salvando...');
   try {
     const row = txRowIndex.value;
     if (row) {
-      const range = encodeURIComponent(`${SHEET_NAME}!A${row}:E${row}`);
+      const range = encodeURIComponent(`${SHEET_NAME}!A${row}:R${row}`);
       await sheetsFetch(
         `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
         { method: 'PUT', body: JSON.stringify({ values }) }
       );
     } else {
-      const range = encodeURIComponent(`${SHEET_NAME}!A:E`);
+      const range = encodeURIComponent(`${SHEET_NAME}!A:R`);
       await sheetsFetch(
         `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}:append?valueInputOption=USER_ENTERED`,
         { method: 'POST', body: JSON.stringify({ values }) }
@@ -615,6 +714,12 @@ document.addEventListener('click', () => periodMenu.classList.add('hidden'));
 btnCancelEdit.addEventListener('click', () => {
   resetForm();
   switchTab('transactions');
+});
+txCategory.addEventListener('change', () => {
+  const isNew = txCategory.value === '__new__';
+  txCategoryNew.classList.toggle('hidden', !isNew);
+  txCategoryNew.required = isNew;
+  if (isNew) txCategoryNew.focus();
 });
 txForm.addEventListener('submit', saveTransaction);
 filterType.addEventListener('change', renderList);
