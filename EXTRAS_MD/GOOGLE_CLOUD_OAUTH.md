@@ -25,10 +25,11 @@ No menu lateral, acesse **Google Auth Platform** (ou **APIs e Serviços > Tela d
 
 1. **Branding (Marca):**
    - Preencha o **Nome do app** (`Gestão de Gastos`), o **E-mail de suporte do usuário** e os **Dados de contato do desenvolvedor**.
+   - Para habilitar o botão **Publicar app** na aba **Público-alvo**, preencha também os 3 links de **Domínio do app** (**Página inicial do aplicativo**, **Link da Política de Privacidade** e **Link dos Termos de Serviço**) e adicione o domínio correspondente (ex: `github.com`) em **Domínios autorizados**.
    - Salve antes de avançar.
 2. **Público-alvo (Audience):**
    - Escolha o tipo de usuário (**Externo** para contas Google comuns).
-   - Se o app estiver em modo **Teste**, adicione os e-mails das contas Google que farão login em **Usuários de teste**.
+   - Se o app estiver em modo **Testando**, adicione os e-mails das contas Google que farão login em **Usuários de teste** (ou clique em **Publicar app** após concluir o Branding).
 3. **Acesso a dados / Escopos (Scopes):**
    - Login básico: `openid`, `email`, `profile`
    - Acesso à planilha: `https://www.googleapis.com/auth/spreadsheets` (leitura e escrita) ou `https://www.googleapis.com/auth/spreadsheets.readonly` (somente leitura)
