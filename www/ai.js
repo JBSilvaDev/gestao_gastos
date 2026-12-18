@@ -1,3 +1,13 @@
+async function updateAiTabVisibility() {
+  const aiBtn = document.getElementById('nav-btn-ai');
+  if (!aiBtn) return;
+  try {
+    const keys = await fetchUserApiKeys();
+    aiBtn.classList.toggle('hidden', !keys || keys.length === 0);
+  } catch (_) {
+    aiBtn.classList.add('hidden');
+  }
+}
 // Módulo de Inteligência Artificial (Gemini) com fallback de chaves e modelos
 const AI_KEYS_SHEET = 'API_Keys';
 
@@ -638,6 +648,7 @@ function initApiKeyModal() {
       );
 
       closeModal();
+      await updateAiTabVisibility();
       appendAiMessage('✓ Chave de API validada e salva com sucesso!', 'action');
     } catch (err) {
       showError(err.message);
@@ -650,4 +661,4 @@ function initApiKeyModal() {
   });
 }
 
-document.addEventListener('DOMContentLoaded', initApiKeyModal);
+document.addEventListener('DOMContentLoaded', () => { initApiKeyModal(); updateAiTabVisibility(); });

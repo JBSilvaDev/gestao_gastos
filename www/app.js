@@ -1110,6 +1110,7 @@ function initGoogleAuth() {
       appScreen.classList.remove('hidden');
       switchTab('dashboard');
       await loadTransactions();
+      if (typeof updateAiTabVisibility === 'function') updateAiTabVisibility();
     },
   });
 }
