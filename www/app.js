@@ -318,6 +318,7 @@ async function loadTransactions() {
       const obs = (row[11] || '').trim();
       const gastoFixo = (row[12] || '').trim();
       const createdAt = (row[16] || '').trim();
+      const updatedAt = (row[17] || '').trim();
 
       if (!desc && amount === 0) continue;
 
@@ -336,6 +337,7 @@ async function loadTransactions() {
         gastoFixo,
         ativo,
         createdAt,
+        updatedAt,
       });
     }
 
@@ -479,10 +481,25 @@ function renderCharts(periodList, savingsPct) {
   });
 }
 
+function parseBrDateTimeMs(brStr) {
+  const m = String(brStr || '').match(/^(\d{2})\/(\d{2})\/(\d{4})(?:\s+(\d{2}):(\d{2}):(\d{2}))?$/);
+  if (!m) return 0;
+  return new Date(
+    Number(m[3]),
+    Number(m[2]) - 1,
+    Number(m[1]),
+    Number(m[4] || 0),
+    Number(m[5] || 0),
+    Number(m[6] || 0)
+  ).getTime();
+}
+
 function renderList() {
   const list = getPeriodTransactions();
   const filter = filterType.value;
-  const filtered = filter === 'Todos' ? list : list.filter((t) => t.type === filter);
+  const filtered = (filter === 'Todos' ? list : list.filter((t) => t.type === filter))
+    .slice()
+    .sort((a, b) => parseBrDateTimeMs(b.createdAt) - parseBrDateTimeMs(a.createdAt) || b.rowIndex - a.rowIndex);
 
   txList.innerHTML = '';
   filtered.forEach((tx) => {
