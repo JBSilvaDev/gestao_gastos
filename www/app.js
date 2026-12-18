@@ -571,8 +571,18 @@ async function loadTransactions(skipReplication = false) {
       const desc = (row[6] || '').trim();
       const valOrig = parseBRL(row[7]);
       const valFinal = parseBRL(row[8]);
-      const amount = valFinal > 0 ? valFinal : valOrig;
       const status = (row[10] || '').trim();
+      const settled = isSettledStatus(status);
+      const isPartialExpense = !settled && type === 'Despesa' && valFinal > 0;
+      const remainingAmount = isPartialExpense
+        ? Math.max(0, Number((valOrig - valFinal).toFixed(2)))
+        : valOrig;
+      const amount = settled
+        ? (valFinal > 0 ? valFinal : valOrig)
+        : remainingAmount;
+      const realizedAmount = settled
+        ? amount
+        : (type === 'Despesa' && valFinal > 0 ? valFinal : 0);
       const obs = (row[11] || '').trim();
       const gastoFixo = isSheetTrue(row[12]);
       const dataPagamento = (row[13] || '').trim();
@@ -593,7 +603,9 @@ async function loadTransactions(skipReplication = false) {
         category: category || type,
         desc: desc || category,
         valOrig,
+        valFinal,
         amount,
+        realizedAmount,
         status,
         obs,
         gastoFixo,
@@ -630,8 +642,12 @@ function renderAll() {
 
 function renderSummary() {
   const list = getPeriodTransactions();
-  const income = list.filter((t) => t.type === 'Receita').reduce((s, t) => s + t.amount, 0);
-  const expense = list.filter((t) => t.type === 'Despesa').reduce((s, t) => s + t.amount, 0);
+  const income = list
+    .filter((t) => t.type === 'Receita')
+    .reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
+  const expense = list
+    .filter((t) => t.type === 'Despesa')
+    .reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
   const balance = income - expense;
 
   totalIncomeEl.textContent = formatBRL(income);
@@ -682,10 +698,10 @@ function renderCharts(periodList, savingsPct) {
   // 2. Despesas por Categoria (Top 6) + Legenda lateral
   const expenseMap = {};
   periodList
-    .filter((t) => t.type === 'Despesa' && t.amount > 0)
+    .filter((t) => t.type === 'Despesa' && (t.realizedAmount ?? 0) > 0)
     .forEach((t) => {
       const key = t.category || t.desc;
-      expenseMap[key] = (expenseMap[key] || 0) + t.amount;
+      expenseMap[key] = (expenseMap[key] || 0) + t.realizedAmount;
     });
 
   const topExpenses = Object.entries(expenseMap)
@@ -747,8 +763,8 @@ function renderCharts(periodList, savingsPct) {
       }
     }
     if (!periodsMap[sortKey]) periodsMap[sortKey] = { label, income: 0, expense: 0 };
-    if (t.type === 'Receita') periodsMap[sortKey].income += t.amount;
-    else periodsMap[sortKey].expense += t.amount;
+    if (t.type === 'Receita') periodsMap[sortKey].income += (t.realizedAmount ?? 0);
+    else periodsMap[sortKey].expense += (t.realizedAmount ?? 0);
   });
 
   const sortedPeriodKeys = Object.keys(periodsMap).sort();
@@ -820,12 +836,13 @@ function renderList() {
     if (isCollapsed) return;
 
     items.forEach((tx) => {
+      const isPartial = !isSettled(tx) && tx.type === 'Despesa' && tx.valFinal > 0;
       const li = document.createElement('li');
       li.className = 'tx-item';
       li.innerHTML = `
       <div class="tx-info">
         <strong>${escapeHtml(tx.desc)}</strong>
-        <small>${escapeHtml(tx.date)} • ${escapeHtml(tx.category)} • ${escapeHtml(tx.type)}${tx.dataPagamento ? ` • Pago em ${escapeHtml(tx.dataPagamento)}` : ''}</small>
+        <small>${escapeHtml(tx.date)} • ${escapeHtml(tx.category)} • ${escapeHtml(tx.type)}${tx.dataPagamento ? ` • Pago em ${escapeHtml(tx.dataPagamento)}` : ''}${isPartial ? ` • Pago parcial: ${formatBRL(tx.valFinal)} de ${formatBRL(tx.valOrig)}` : ''}</small>
       </div>
       <div class="tx-right">
         <span class="tx-amount ${tx.type === 'Receita' ? 'income' : 'expense'}">
@@ -995,7 +1012,10 @@ function startEdit(tx) {
   txCategory.value = tx.category;
   txCategoryNew.classList.add('hidden');
   txCategoryNew.required = false;
-  txAmount.value = tx.amount ? tx.amount.toFixed(2).replace('.', ',') : '';
+  const editAmount = !isSettledStatus(tx.status) && tx.type === 'Despesa' && tx.valOrig > 0
+    ? tx.valOrig
+    : tx.amount;
+  txAmount.value = editAmount ? editAmount.toFixed(2).replace('.', ',') : '';
   txObs.value = tx.obs || '';
   txFixed.checked = Boolean(tx.gastoFixo);
   txRecurring.checked = Boolean(tx.recorrencia);
@@ -1096,10 +1116,17 @@ async function saveTransaction(e) {
   const createdBy = txRowIndex.dataset.createdBy || (loggedEmail !== 'Conectado' ? loggedEmail : '');
   const rowIdx = Number(txRowIndex.value);
   const existingTx = rowIdx ? transactions.find((t) => t.rowIndex === rowIdx) : null;
-  const status = existingTx ? existingTx.status : 'Pendente';
-  const settled = isSettledStatus(status);
+  let status = existingTx ? existingTx.status : 'Pendente';
+  let settled = isSettledStatus(status);
   const valOrig = existingTx && settled && existingTx.valOrig > 0 ? existingTx.valOrig : amountVal;
-  const valFinal = settled ? amountVal : '';
+  let valFinal = settled ? amountVal : '';
+  if (!settled && existingTx && existingTx.type === 'Despesa' && existingTx.valFinal > 0) {
+    valFinal = existingTx.valFinal;
+    if (Number((valOrig - valFinal).toFixed(2)) <= 0) {
+      status = 'Pago';
+      settled = true;
+    }
+  }
   const dataPagamento = existingTx ? (existingTx.dataPagamento || '') : '';
   const finalObs = isCardMode ? appendCardObs('', obsRaw, amountVal) : obsRaw;
 
@@ -1209,7 +1236,11 @@ function informPayment(tx) {
   const isIncome = tx.type === 'Receita';
   paymentModalTitle.textContent = isIncome ? 'Registrar Recebimento' : 'Informar Pagamento';
   paymentModalDesc.textContent = `${tx.desc} (${tx.category})`;
-  paymentModalOrig.textContent = `Valor original: ${formatBRL(tx.valOrig)}`;
+  if (!isIncome && !isSettledStatus(tx.status) && tx.valFinal > 0) {
+    paymentModalOrig.textContent = `Valor original: ${formatBRL(tx.valOrig)} • Já pago: ${formatBRL(tx.valFinal)} • Saldo devedor: ${formatBRL(tx.amount)}`;
+  } else {
+    paymentModalOrig.textContent = `Valor original: ${formatBRL(tx.valOrig)}`;
+  }
 
   const todayIso = getLocalIsoDate();
   paymentDateInput.value = tx.dataPagamento ? toInputDate(tx.dataPagamento) : todayIso;
@@ -1241,9 +1272,13 @@ paymentForm.addEventListener('submit', async (e) => {
   }
   const paymentDateBr = toBrDate(isoDate);
 
-  let valorFinal;
+  const isIncome = tx.type === 'Receita';
+  const previouslyPaid = !isIncome && tx.valFinal > 0 ? tx.valFinal : 0;
+  let paidNow;
   if (tx.gastoFixo) {
-    valorFinal = tx.valOrig;
+    paidNow = isIncome
+      ? tx.valOrig
+      : Math.max(0, Number((tx.valOrig - previouslyPaid).toFixed(2)));
   } else {
     const parsed = parseBRL(paymentAmountInput.value);
     if (!Number.isFinite(parsed) || parsed <= 0) {
@@ -1251,10 +1286,40 @@ paymentForm.addEventListener('submit', async (e) => {
       paymentError.classList.remove('hidden');
       return;
     }
-    valorFinal = parsed;
+    paidNow = parsed;
   }
 
-  const status = tx.type === 'Receita' ? 'Recebido' : 'Pago';
+  let valorFinal;
+  let status;
+  const batchData = [];
+
+  if (isIncome) {
+    valorFinal = paidNow;
+    status = 'Recebido';
+  } else {
+    const totalPaid = Number((previouslyPaid + paidNow).toFixed(2));
+    const diferenca = Number((tx.valOrig - totalPaid).toFixed(2));
+    valorFinal = totalPaid;
+
+    if (diferenca > 0) {
+      status = 'Pendente';
+      const mmYy = `${isoDate.slice(5, 7)}/${isoDate.slice(2, 4)}`;
+      const formattedPaid = Number(paidNow || 0).toFixed(2).replace('.', ',');
+      const partialNote = `Parcial (${mmYy}) R$ ${formattedPaid}`;
+      const updatedObs = tx.obs ? `${tx.obs} | ${partialNote}` : partialNote;
+      batchData.push({ range: `${SHEET_NAME}!L${tx.rowIndex}`, values: [[updatedObs]] });
+    } else {
+      status = 'Pago';
+    }
+  }
+
+  batchData.push(
+    { range: `${SHEET_NAME}!I${tx.rowIndex}`, values: [[valorFinal]] },
+    { range: `${SHEET_NAME}!K${tx.rowIndex}`, values: [[status]] },
+    { range: `${SHEET_NAME}!N${tx.rowIndex}`, values: [[paymentDateBr]] },
+    { range: `${SHEET_NAME}!R${tx.rowIndex}`, values: [[formatNowBr()]] }
+  );
+
   closePaymentModal();
   setStatus('Registrando...');
   try {
@@ -1264,12 +1329,7 @@ paymentForm.addEventListener('submit', async (e) => {
         method: 'POST',
         body: JSON.stringify({
           valueInputOption: 'USER_ENTERED',
-          data: [
-            { range: `${SHEET_NAME}!I${tx.rowIndex}`, values: [[valorFinal]] },
-            { range: `${SHEET_NAME}!K${tx.rowIndex}`, values: [[status]] },
-            { range: `${SHEET_NAME}!N${tx.rowIndex}`, values: [[paymentDateBr]] },
-            { range: `${SHEET_NAME}!R${tx.rowIndex}`, values: [[formatNowBr()]] },
-          ],
+          data: batchData,
         }),
       }
     );

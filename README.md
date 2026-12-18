@@ -9,7 +9,7 @@
 ### 📊 Painel Financeiro (Dashboard)
 - **Perfil e Menu do Usuário:** Nome do usuário exibido no topo com avatar clicável contendo menu dropdown para incluir chave de API da IA e realizar logout rápido.
 - **Botão Flutuante de Ação (FAB):** Adicione novos lançamentos a qualquer momento através do botão flutuante `+` fixado no canto inferior direito.
-- **Visão Geral Instantânea:** Acompanhe o total de entradas (receitas), saídas (despesas) e o saldo atual do período selecionado.
+- **Visão Geral Instantânea:** Acompanhe o saldo real do período considerando apenas as entradas e despesas já realizadas (itens pendentes não alteram o saldo até serem pagos ou recebidos).
 - **Gráficos Interativos:**
   - **Indicador de Economia:** Gráfico em anel exibindo a porcentagem de renda poupada no mês.
   - **Top Despesas por Categoria:** Visualização clara das 6 categorias com maiores gastos.
@@ -27,7 +27,7 @@
 - **Ordenação por Cadastro:** Lançamentos ordenados dos cadastros mais recentes para os mais antigos.
 
 ### 💳 Quitação e Pagamentos
-- **Modal Personalizado de Pagamento:** Ao quitar uma pendência, informe a data real do pagamento/recebimento e ajuste o valor final se houver variações.
+- **Modal Personalizado de Pagamento e Pagamento Parcial:** Ao quitar uma pendência, informe a data real do pagamento/recebimento e o valor pago. Caso o pagamento de uma despesa seja parcial (não zere o valor devido), o item permanece em **Pendentes** com o saldo devedor atualizado e a observação automática `Parcial (MM/YY) R$ 0,00`, saindo da lista apenas quando a diferença for zerada.
 - **Ação de Reversão:** Possibilidade de reverter a quitação de qualquer lançamento e retorná-lo ao status **Pendente**.
 - **Edição e Exclusão Segura:** Edite dados de lançamentos existentes ou realize exclusões de forma transparente com modal de confirmação personalizado.
 

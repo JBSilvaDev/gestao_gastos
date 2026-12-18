@@ -70,8 +70,8 @@ function buildSpreadsheetContext() {
 
   const resumoPorPeriodo = periods.map((p) => {
     const items = activeTxs.filter((t) => getAnoMes(t) === p);
-    const receitas = items.filter((t) => t.type === 'Receita').reduce((s, t) => s + t.amount, 0);
-    const despesas = items.filter((t) => t.type === 'Despesa').reduce((s, t) => s + t.amount, 0);
+    const receitas = items.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.realizedAmount ?? t.amount), 0);
+    const despesas = items.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.realizedAmount ?? t.amount), 0);
     return { periodo: p, qtd: items.length, receitas: Number(receitas.toFixed(2)), despesas: Number(despesas.toFixed(2)) };
   });
 
