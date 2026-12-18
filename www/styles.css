@@ -653,6 +653,11 @@ body {
 
 .tx-section-header {
   list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  user-select: none;
   font-size: 0.85rem;
   font-weight: 600;
   text-transform: uppercase;

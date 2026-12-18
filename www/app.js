@@ -14,7 +14,11 @@ let tokenClient = null;
 let accessToken = null;
 let transactions = [];
 let hideValues = true;
-let selectedPeriod = 'Mês atual + anterior';
+const getCurrentAnoMes = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+};
+let selectedPeriod = getCurrentAnoMes();
 
 let savingsChart = null;
 let periodsChart = null;
@@ -160,7 +164,6 @@ const PT_MONTH_NAMES = [
 
 function formatPeriodLabel(val) {
   if (val === 'Todos') return 'Todos os períodos';
-  if (val === 'Mês atual + anterior') return 'Mês atual + mês anterior';
   const match = val.match(/^(\d{4})-(\d{2})$/);
   if (match) {
     const mIdx = parseInt(match[2], 10) - 1;
@@ -222,9 +225,9 @@ function populatePeriods() {
   });
 
   const validKeys = [...monthKeys];
-  if (selectedPeriod !== 'Todos' && selectedPeriod !== 'Mês atual + anterior' && !validKeys.includes(selectedPeriod)) {
-    const hasRecent = transactions.some((t) => isInCurrentOrPreviousMonth(t.date));
-    selectedPeriod = hasRecent ? 'Mês atual + anterior' : 'Todos';
+  const currentAnoMes = getCurrentAnoMes();
+  if (selectedPeriod !== 'Todos' && !validKeys.includes(selectedPeriod)) {
+    selectedPeriod = validKeys.includes(currentAnoMes) ? currentAnoMes : 'Todos';
   }
   periodBtn.textContent = `${formatPeriodLabel(selectedPeriod)} ▾`;
 
@@ -239,7 +242,6 @@ function populatePeriods() {
     container.appendChild(btn);
   };
 
-  addOption(periodMenu, 'Mês atual + anterior', 'Mês atual + mês anterior');
   addOption(periodMenu, 'Todos', 'Todos os períodos');
 
   const byYear = {};
@@ -279,9 +281,6 @@ function populatePeriods() {
 
 function getPeriodTransactions() {
   if (selectedPeriod === 'Todos') return transactions;
-  if (selectedPeriod === 'Mês atual + anterior') {
-    return transactions.filter((t) => isInCurrentOrPreviousMonth(t.date));
-  }
   // selectedPeriod no formato YYYY-MM
   const [year, month] = selectedPeriod.split('-');
   return transactions.filter((t) => {
@@ -657,6 +656,8 @@ function parseBrDateTimeMs(brStr) {
   ).getTime();
 }
 
+const sectionCollapsed = { pending: false, settled: true };
+
 function renderList() {
   const list = getPeriodTransactions();
   const filter = filterType.value;
@@ -670,11 +671,18 @@ function renderList() {
   const pendingItems = filtered.filter((t) => !isSettled(t));
   const settledItems = filtered.filter((t) => isSettled(t));
 
-  const renderGroup = (title, items) => {
+  const renderGroup = (key, title, items) => {
+    const isCollapsed = sectionCollapsed[key];
     const header = document.createElement('li');
     header.className = 'tx-section-header';
-    header.textContent = `${title} (${items.length})`;
+    header.innerHTML = `<span>${title} (${items.length})</span><span class="tx-section-chevron">${isCollapsed ? '▸' : '▾'}</span>`;
+    header.addEventListener('click', () => {
+      sectionCollapsed[key] = !sectionCollapsed[key];
+      renderList();
+    });
     txList.appendChild(header);
+
+    if (isCollapsed) return;
 
     items.forEach((tx) => {
       const li = document.createElement('li');
@@ -715,8 +723,8 @@ function renderList() {
     });
   };
 
-  renderGroup('Pendentes', pendingItems);
-  renderGroup('Pagos / Recebidos', settledItems);
+  renderGroup('pending', 'Pendentes', pendingItems);
+  renderGroup('settled', 'Pagos / Recebidos', settledItems);
 }
 
 function toInputDate(brDate) {
