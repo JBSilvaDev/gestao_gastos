@@ -883,3 +883,28 @@ body {
   border-radius: 50%;
   display: block;
 }
+
+#apikey-input {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 42px;
+  max-height: 140px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #f8fafc;
+  font-family: inherit;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  word-break: break-all;
+  white-space: pre-wrap;
+  resize: none;
+  overflow-y: hidden;
+  outline: none;
+}
+
+#apikey-input:focus {
+  border-color: #3b82f6;
+  background: rgba(255, 255, 255, 0.09);
+}

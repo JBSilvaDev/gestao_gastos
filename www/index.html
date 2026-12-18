@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <title>Gestão de Gastos</title>
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=8" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
@@ -30,6 +30,7 @@
         <div class="avatar">👤</div>
         <span id="user-email" class="user-email"></span>
         <div id="user-menu" class="user-menu hidden">
+          <button id="btn-add-apikey" class="btn-ghost user-menu-item" type="button">Incluir Chave de API</button>
           <button id="btn-logout" class="btn-ghost user-menu-item" type="button">Sair</button>
         </div>
       </div>
@@ -252,7 +253,25 @@
     </div>
   </div>
 
+  <div id="apikey-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="apikey-modal-title">
+    <div class="modal-card">
+      <h3 id="apikey-modal-title">Incluir Chave de API</h3>
+      <p class="modal-subtitle">Cole sua chave da API Gemini. Ela será validada antes de salvar na aba API_Keys.</p>
+      <form id="apikey-form" class="tx-form">
+        <div class="form-group">
+          <label for="apikey-input">Chave de API</label>
+          <textarea id="apikey-input" rows="1" placeholder="AIza... ou AQ...." autocomplete="off" required></textarea>
+        </div>
+        <p id="apikey-error" class="modal-error hidden"></p>
+        <div class="modal-actions">
+          <button type="button" id="apikey-cancel-btn" class="btn-ghost">Cancelar</button>
+          <button type="submit" id="apikey-confirm-btn" class="btn-primary">Validar e Salvar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
   <script src="app.js?v=5"></script>
-  <script src="ai.js?v=2"></script>
+  <script src="ai.js?v=3"></script>
 </body>
 </html>

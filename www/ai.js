@@ -523,7 +523,131 @@ async function processAiRequest(displayText, promptText, audioData = null) {
 
     input.value = '';
     input.style.height = 'auto';
+    input.style.height = 'auto';
     await processAiRequest(text, text);
   });
 }
 document.addEventListener('DOMContentLoaded', initAiChat);
+
+
+function initApiKeyModal() {
+  const btnOpen = document.getElementById('btn-add-apikey');
+  const modal = document.getElementById('apikey-modal');
+  const form = document.getElementById('apikey-form');
+  const input = document.getElementById('apikey-input');
+  const errorEl = document.getElementById('apikey-error');
+  const cancelBtn = document.getElementById('apikey-cancel-btn');
+  const confirmBtn = document.getElementById('apikey-confirm-btn');
+  const userMenu = document.getElementById('user-menu');
+
+  if (!btnOpen || !modal || !form || !input) return;
+  const autoResizeKey = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; };
+  input.addEventListener('input', autoResizeKey);
+
+  const showError = (msg) => {
+    if (!errorEl) return;
+    errorEl.textContent = msg;
+    errorEl.classList.remove('hidden');
+  };
+
+  const closeModal = () => {
+    modal.classList.add('hidden');
+    if (errorEl) errorEl.classList.add('hidden');
+    input.value = '';
+    input.style.height = 'auto';
+  };
+
+  btnOpen.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (userMenu) userMenu.classList.add('hidden');
+    modal.classList.remove('hidden');
+    input.focus();
+  });
+
+  if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const apiKey = input.value.trim();
+    if (!apiKey) return;
+
+    const loggedEmail = (localStorage.getItem(STORAGE_EMAIL_KEY) || '').trim();
+    if (!loggedEmail || loggedEmail === 'Conectado') {
+      showError('E-mail do usuário não identificado. Faça login novamente.');
+      return;
+    }
+
+    if (errorEl) errorEl.classList.add('hidden');
+    if (confirmBtn) {
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = 'Validando...';
+    }
+
+    try {
+      const valResp = await fetch(
+        'https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(apiKey)
+      );
+      if (!valResp.ok) {
+        throw new Error('Chave de API inválida ou sem permissão.');
+      }
+
+      if (confirmBtn) confirmBtn.textContent = 'Salvando...';
+      const meta = await sheetsFetch(
+        'https://sheets.googleapis.com/v4/spreadsheets/' + SPREADSHEET_ID + '?fields=sheets.properties'
+      );
+      const apiKeysSheet = (meta.sheets || []).find((s) => s.properties?.title === AI_KEYS_SHEET);
+      if (!apiKeysSheet) {
+        throw new Error('Aba "' + AI_KEYS_SHEET + '" não encontrada na planilha.');
+      }
+      const apiKeysSheetId = apiKeysSheet.properties.sheetId;
+
+      const existingData = await sheetsFetch(
+        'https://sheets.googleapis.com/v4/spreadsheets/' + SPREADSHEET_ID + '/values/' + encodeURIComponent(AI_KEYS_SHEET + '!A1:B')
+      );
+      const lastRow = Math.max((existingData.values || []).length, 2);
+
+      await sheetsFetch(
+        'https://sheets.googleapis.com/v4/spreadsheets/' + SPREADSHEET_ID + ':batchUpdate',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            requests: [
+              {
+                insertDimension: {
+                  range: {
+                    sheetId: apiKeysSheetId,
+                    dimension: 'ROWS',
+                    startIndex: lastRow - 1,
+                    endIndex: lastRow,
+                  },
+                  inheritFromBefore: true,
+                },
+              },
+            ],
+          }),
+        }
+      );
+
+      const putRange = encodeURIComponent(AI_KEYS_SHEET + '!A' + lastRow + ':B' + lastRow);
+      await sheetsFetch(
+        'https://sheets.googleapis.com/v4/spreadsheets/' + SPREADSHEET_ID + '/values/' + putRange + '?valueInputOption=USER_ENTERED',
+        {
+          method: 'PUT',
+          body: JSON.stringify({ values: [[loggedEmail, apiKey]] }),
+        }
+      );
+
+      closeModal();
+      appendAiMessage('✓ Chave de API validada e salva com sucesso!', 'action');
+    } catch (err) {
+      showError(err.message);
+    } finally {
+      if (confirmBtn) {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = 'Validar e Salvar';
+      }
+    }
+  });
+}
+
+document.addEventListener('DOMContentLoaded', initApiKeyModal);
