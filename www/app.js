@@ -740,7 +740,7 @@ function startEdit(tx) {
   txCategory.value = tx.category;
   txCategoryNew.classList.add('hidden');
   txCategoryNew.required = false;
-  txAmount.value = tx.amount;
+  txAmount.value = tx.amount ? tx.amount.toFixed(2).replace('.', ',') : '';
   txObs.value = tx.obs || '';
   txFixed.checked = Boolean(tx.gastoFixo);
   txRecurring.checked = Boolean(tx.recorrencia);
@@ -775,7 +775,7 @@ async function saveTransaction(e) {
   const day = iso ? parseInt(iso.slice(8, 10), 10) : 15;
   const ciclo = day <= 15 ? 'Dia 15' : 'Dia 30';
   const tipoPlanilha = txType.value === 'Receita' ? 'Entrada' : 'Saída';
-  const amountVal = parseFloat(txAmount.value);
+  const amountVal = parseBRL(txAmount.value);
   const nowBr = formatNowBr();
   const uuid = txRowIndex.dataset.uuid || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
   const createdAt = txRowIndex.dataset.createdAt || nowBr;
@@ -901,7 +901,7 @@ function informPayment(tx) {
   } else {
     paymentAmountGroup.classList.remove('hidden');
     paymentAmountInput.required = true;
-    paymentAmountInput.value = '';
+    paymentAmountInput.value = isIncome && tx.valOrig ? tx.valOrig.toFixed(2).replace('.', ',') : '';
   }
 
   paymentError.classList.add('hidden');
@@ -925,7 +925,7 @@ paymentForm.addEventListener('submit', async (e) => {
   if (tx.gastoFixo) {
     valorFinal = tx.valOrig;
   } else {
-    const parsed = parseFloat(paymentAmountInput.value);
+    const parsed = parseBRL(paymentAmountInput.value);
     if (!Number.isFinite(parsed) || parsed <= 0) {
       paymentError.textContent = 'Valor Final é obrigatório e deve ser maior que zero.';
       paymentError.classList.remove('hidden');

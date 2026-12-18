@@ -155,7 +155,7 @@
             <div class="form-row">
               <label>
                 Valor (R$)
-                <input type="number" id="tx-amount" step="0.01" min="0.01" placeholder="0,00" required />
+                <input type="text" id="tx-amount" inputmode="decimal" placeholder="0,00" required />
               </label>
               <label>
                 Observação
@@ -208,7 +208,7 @@
         </div>
         <div class="form-group" id="payment-amount-group">
           <label for="payment-amount">Valor Final (R$)</label>
-          <input type="number" id="payment-amount" step="0.01" min="0.01" placeholder="0,00" />
+          <input type="text" id="payment-amount" inputmode="decimal" placeholder="0,00" />
         </div>
         <p id="payment-error" class="modal-error hidden"></p>
         <div class="modal-actions">
