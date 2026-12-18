@@ -41,6 +41,7 @@
 
 ### 🔐 Segurança e Nuvem
 - **Login com Google:** Autenticação direta com sua conta Google, sem necessidade de senhas adicionais.
+- **Proteção de Chaves de API:** Campo de chave de API mascarado como senha e transmissão segura via cabeçalhos HTTP (`x-goog-api-key`).
 - **Dados no seu Google Sheets:** Todos os seus lançamentos ficam armazenados em uma planilha pessoal no Google Drive, dando a você controle total sobre suas finanças.
 
 ---

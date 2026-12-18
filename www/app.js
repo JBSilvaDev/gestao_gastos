@@ -89,6 +89,15 @@ function formatBRL(value) {
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
 }
 
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function getLocalIsoDate(d = new Date()) {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
@@ -635,7 +644,7 @@ function renderCharts(periodList, savingsPct) {
     li.innerHTML = `
       <span class="legend-left">
         <span class="legend-dot" style="background:${CHART_COLORS[i % CHART_COLORS.length]}"></span>
-        <span class="legend-name">${name}</span>
+        <span class="legend-name">${escapeHtml(name)}</span>
       </span>
       <strong>${formatBRL(val)}</strong>
     `;
@@ -744,8 +753,8 @@ function renderList() {
       li.className = 'tx-item';
       li.innerHTML = `
       <div class="tx-info">
-        <strong>${tx.desc}</strong>
-        <small>${tx.date} • ${tx.category} • ${tx.type}${tx.dataPagamento ? ` • Pago em ${tx.dataPagamento}` : ''}</small>
+        <strong>${escapeHtml(tx.desc)}</strong>
+        <small>${escapeHtml(tx.date)} • ${escapeHtml(tx.category)} • ${escapeHtml(tx.type)}${tx.dataPagamento ? ` • Pago em ${escapeHtml(tx.dataPagamento)}` : ''}</small>
       </div>
       <div class="tx-right">
         <span class="tx-amount ${tx.type === 'Receita' ? 'income' : 'expense'}">

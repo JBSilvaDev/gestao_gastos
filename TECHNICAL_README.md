@@ -87,7 +87,8 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
 ## 4. Regras de Negócio & Lógicas Internas
 
 ### 🤖 Módulo de Inteligência Artificial Gemini (`www/ai.js`)
-- **Busca Dinâmica de Chaves:** O app recupera a chave de API cadastrada para o e-mail do usuário logado na aba `API_Keys`.
+- **Busca Dinâmica de Chaves & Validação de Duplicidade:** O app recupera a chave de API cadastrada para o e-mail do usuário logado na aba `API_Keys` e impede o cadastro duplicado da mesma chave.
+- **Transmissão Segura de Chaves:** As chaves de API da Gemini API são enviadas via cabeçalho HTTP `x-goog-api-key` em vez de query string na URL, evitando exposição do token em logs de rede.
 - **Fallback Automático entre Modelos:** Tenta realizar a chamada na API do Google Gemini utilizando em sequência a lista de modelos:
   1. `gemini-3.5-flash-lite`
   2. `gemini-4-hydrogen`
@@ -102,6 +103,13 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
   - `insert`: adiciona novos lançamentos na planilha respeitando a inserção via `insertDimension`.
   - `update`: atualiza colunas de lançamentos existentes com base no `rowIndex`.
   - `deactivate`: realiza exclusão lógica alterando `Ativo` para `FALSE`.
+- **Mapeamento de Índices Absolutos:** Mapeamento rigoroso do `rowIndex` para evitar deslocamento de linhas durante execuções concorrentes de IA e atualizações em lote.
+
+### 🛡️ Segurança e Prevenção contra XSS
+- **Sanitização de HTML (`escapeHtml`):** Todos os dados dinâmicos renderizados na interface (descrições, categorias, tipo e datas de lançamentos) passam por sanitização prévia para evitar injeções XSS no DOM.
+
+### 🔐 Autenticação OAuth 2.0 e Prevenção de Race Condition
+- **Gestão Concorrente de Tokens:** Utilização de controle assíncrono para inicialização e renovação do `accessToken`, impedindo race conditions em requisições disparadas em paralelo antes da conclusão da autenticação.
 
 ### 🔄 Replicação de Recorrência (`replicateRecurringTransactions`)
 - Ao carregar lançamentos, o app verifica se há lançamentos com `Recorrencia = TRUE` em meses anteriores que ainda não existem no mês atual.

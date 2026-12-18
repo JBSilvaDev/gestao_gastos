@@ -180,10 +180,13 @@ async function callGeminiWithFallback(userMessage, onProgress = () => {}, audioD
       const timeoutId = setTimeout(() => controller.abort(), 45000);
 
       try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.id)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.id)}:generateContent`;
         const response = await fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
           signal: controller.signal,
           body: JSON.stringify({
             systemInstruction: { parts: [{ text: systemPrompt }] },
@@ -624,8 +627,6 @@ function initApiKeyModal() {
   const userMenu = document.getElementById('user-menu');
 
   if (!btnOpen || !modal || !form || !input) return;
-  const autoResizeKey = () => { input.style.height = 'auto'; input.style.height = Math.min(input.scrollHeight, 140) + 'px'; };
-  input.addEventListener('input', autoResizeKey);
 
   const showError = (msg) => {
     if (!errorEl) return;
@@ -668,7 +669,8 @@ function initApiKeyModal() {
 
     try {
       const valResp = await fetch(
-        'https://generativelanguage.googleapis.com/v1beta/models?key=' + encodeURIComponent(apiKey)
+        'https://generativelanguage.googleapis.com/v1beta/models',
+        { headers: { 'x-goog-api-key': apiKey } }
       );
       if (!valResp.ok) {
         throw new Error('Chave de API inválida ou sem permissão.');
@@ -687,7 +689,15 @@ function initApiKeyModal() {
       const existingData = await sheetsFetch(
         'https://sheets.googleapis.com/v4/spreadsheets/' + SPREADSHEET_ID + '/values/' + encodeURIComponent(AI_KEYS_SHEET + '!A1:B')
       );
-      const lastRow = Math.max((existingData.values || []).length, 2);
+      const existingRows = existingData.values || [];
+      const isDuplicate = existingRows.slice(1).some((row) => (
+        (row[0] || '').trim().toLowerCase() === loggedEmail.toLowerCase() &&
+        (row[1] || '').trim() === apiKey
+      ));
+      if (isDuplicate) {
+        throw new Error('Esta chave de API já está cadastrada para o seu usuário.');
+      }
+      const lastRow = Math.max(existingRows.length, 2);
 
       await sheetsFetch(
         'https://sheets.googleapis.com/v4/spreadsheets/' + SPREADSHEET_ID + ':batchUpdate',
