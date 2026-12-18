@@ -849,6 +849,7 @@ function renderList() {
           ${tx.type === 'Receita' ? '+' : '-'} ${formatBRL(tx.amount)}
         </span>
         <div class="tx-actions">
+          <button type="button" class="btn-ghost btn-sm" data-action="view">Visualizar</button>
           ${
             isSettled(tx)
               ? `<button type="button" class="btn-ghost btn-sm" data-action="revert">Reverter</button>`
@@ -864,6 +865,7 @@ function renderList() {
       </div>
     `;
 
+      li.querySelector('[data-action="view"]').addEventListener('click', () => viewTransaction(tx));
       const payBtn = li.querySelector('[data-action="pay"]');
       if (payBtn) payBtn.addEventListener('click', () => informPayment(tx));
       const revertBtn = li.querySelector('[data-action="revert"]');
@@ -1361,6 +1363,64 @@ async function revertPayment(tx) {
   } catch (err) {
     setStatus(`Erro ao reverter: ${err.message}`);
   }
+}
+
+function viewTransaction(tx) {
+  const modal = document.getElementById('view-modal');
+  const nameEl = document.getElementById('view-modal-name');
+  const amountEl = document.getElementById('view-modal-amount');
+  const obsContainer = document.getElementById('view-modal-obs');
+  if (!modal || !nameEl || !amountEl || !obsContainer) return;
+
+  nameEl.textContent = tx.desc || tx.category || '-';
+
+  const isIncome = tx.type === 'Receita';
+  const isPartial = !isSettledStatus(tx.status) && tx.type === 'Despesa' && tx.valFinal > 0;
+  amountEl.className = `view-value ${isIncome ? 'income' : 'expense'}`;
+  const mainAmountText = `${isIncome ? '+' : '-'} ${formatBRL(tx.amount)}`;
+  amountEl.innerHTML = isPartial
+    ? `${escapeHtml(mainAmountText)}<small class="view-subvalue">Original: ${escapeHtml(formatBRL(tx.valOrig))} • Pago: ${escapeHtml(formatBRL(tx.valFinal))}</small>`
+    : escapeHtml(mainAmountText);
+
+  const obsLabelEl = document.getElementById('view-modal-obs-label');
+  const obsItems = String(tx.obs || '')
+    .split(/\s*\|\s*|\r?\n+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  if (obsLabelEl) {
+    obsLabelEl.textContent = obsItems.length ? `Observações (${obsItems.length})` : 'Observações';
+  }
+
+  if (obsItems.length === 0) {
+    obsContainer.innerHTML = '<p class="view-obs-empty">Nenhuma observação registrada.</p>';
+  } else {
+    const listHtml = obsItems
+      .map((item, idx) => {
+        const isPartialObs = /^parcial\s*\(/i.test(item);
+        const partialClass = isPartialObs ? ' is-partial' : '';
+        return `
+          <li class="view-obs-item${partialClass}">
+            <span class="view-obs-idx">${idx + 1}.</span>
+            <span class="view-obs-text">${escapeHtml(item)}</span>
+          </li>
+        `;
+      })
+      .join('');
+    obsContainer.innerHTML = `<ol class="view-obs-list">${listHtml}</ol>`;
+  }
+
+  modal.classList.remove('hidden');
+}
+
+const viewModalEl = document.getElementById('view-modal');
+const viewCloseBtn = document.getElementById('view-close-btn');
+if (viewModalEl && viewCloseBtn) {
+  const closeViewModal = () => viewModalEl.classList.add('hidden');
+  viewCloseBtn.addEventListener('click', closeViewModal);
+  viewModalEl.addEventListener('click', (e) => {
+    if (e.target === viewModalEl) closeViewModal();
+  });
 }
 
 function askDeleteConfirmation() {

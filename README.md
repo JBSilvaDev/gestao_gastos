@@ -29,7 +29,7 @@
 ### 💳 Quitação e Pagamentos
 - **Modal Personalizado de Pagamento e Pagamento Parcial:** Ao quitar uma pendência, informe a data real do pagamento/recebimento e o valor pago. Caso o pagamento de uma despesa seja parcial (não zere o valor devido), o item permanece em **Pendentes** com o saldo devedor atualizado e a observação automática `Parcial (MM/YY) R$ 0,00`, saindo da lista apenas quando a diferença for zerada.
 - **Ação de Reversão:** Possibilidade de reverter a quitação de qualquer lançamento e retorná-lo ao status **Pendente**.
-- **Edição e Exclusão Segura:** Edite dados de lançamentos existentes ou realize exclusões de forma transparente com modal de confirmação personalizado.
+- **Edição, Visualização e Exclusão Segura:** Visualize detalhes completos de qualquer lançamento (incluindo observações formatadas em lista), edite dados existentes ou realize exclusões de forma transparente com modal de confirmação personalizado.
 
 ### 📱 Experiência Mobile
 - **Design Adaptativo para Celulares:** Layout otimizado com suporte a margens de segurança para telas com notch (`safe-area-inset`) e rolagem suave sem barras visíveis.

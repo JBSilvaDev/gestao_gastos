@@ -10,7 +10,7 @@
       document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=10" />
+  <link rel="stylesheet" href="styles.css?v=12" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
@@ -335,7 +335,30 @@
     </div>
   </div>
 
-  <script src="app.js?v=7"></script>
+  <div id="view-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="view-modal-title">
+    <div class="modal-card view-modal-card">
+      <h3 id="view-modal-title">Detalhes do Lançamento</h3>
+      <div class="view-details">
+        <div class="view-field">
+          <span class="view-label">Nome</span>
+          <strong id="view-modal-name" class="view-value"></strong>
+        </div>
+        <div class="view-field">
+          <span class="view-label">Valor</span>
+          <strong id="view-modal-amount" class="view-value"></strong>
+        </div>
+        <div class="view-field">
+          <span id="view-modal-obs-label" class="view-label">Observações</span>
+          <div id="view-modal-obs" class="view-obs-container"></div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="view-close-btn" class="btn-primary">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=9"></script>
   <script src="ai.js?v=3"></script>
 </body>
 </html>
