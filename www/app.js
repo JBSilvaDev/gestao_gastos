@@ -12,6 +12,8 @@ const CHART_COLORS = ['#f59e0b', '#8b5cf6', '#ef4444', '#3b82f6', '#ec4899', '#1
 
 let tokenClient = null;
 let accessToken = null;
+let pendingTokenResolve = null;
+let pendingTokenReject = null;
 let transactions = [];
 let hideValues = true;
 const getCurrentAnoMes = () => {
@@ -110,15 +112,40 @@ function setStatus(message) {
   txStatus.textContent = message;
 }
 
-async function sheetsFetch(url, options = {}) {
-  const response = await fetch(url, {
-    ...options,
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
+async function renewTokenInPlace() {
+  if (!tokenClient) initGoogleAuth();
+  if (!tokenClient) {
+    throw new Error('Autenticação do Google indisponível para renovar a sessão.');
+  }
+  return new Promise((resolve, reject) => {
+    pendingTokenResolve = resolve;
+    pendingTokenReject = reject;
+    tokenClient.requestAccessToken({ prompt: '' });
   });
+}
+
+async function sheetsFetch(url, options = {}) {
+  const expiresAt = Number(localStorage.getItem(STORAGE_EXPIRES_KEY) || 0);
+  if (!accessToken || Date.now() >= expiresAt) {
+    await renewTokenInPlace();
+  }
+
+  const doFetch = () =>
+    fetch(url, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        ...(options.headers || {}),
+      },
+    });
+
+  let response = await doFetch();
+
+  if (response.status === 401) {
+    await renewTokenInPlace();
+    response = await doFetch();
+  }
 
   if (!response.ok) {
     const errBody = await response.json().catch(() => ({}));
@@ -814,7 +841,7 @@ async function saveTransaction(e) {
     uuid,
     brDate,
     anoMes,
-    ciclo,
+    ciclo || 'Outro',
     tipoPlanilha,
     categoryValue,
     txDesc.value.trim(),
@@ -1040,6 +1067,13 @@ function initGoogleAuth() {
     scope: GOOGLE_SCOPES,
     callback: async (tokenResponse) => {
       if (tokenResponse.error) {
+        if (pendingTokenReject) {
+          const rej = pendingTokenReject;
+          pendingTokenResolve = null;
+          pendingTokenReject = null;
+          rej(new Error(`Sessão expirada: ${tokenResponse.error}`));
+          return;
+        }
         showLoginError(`Erro na autenticação: ${tokenResponse.error}`);
         return;
       }
@@ -1048,9 +1082,18 @@ function initGoogleAuth() {
       const expiresAt = Date.now() + ((tokenResponse.expires_in || 3600) - 60) * 1000;
       clearLoginError();
 
-      const email = await fetchUserEmail(accessToken);
       localStorage.setItem(STORAGE_TOKEN_KEY, accessToken);
       localStorage.setItem(STORAGE_EXPIRES_KEY, String(expiresAt));
+
+      if (pendingTokenResolve) {
+        const res = pendingTokenResolve;
+        pendingTokenResolve = null;
+        pendingTokenReject = null;
+        res(accessToken);
+        return;
+      }
+
+      const email = await fetchUserEmail(accessToken);
       localStorage.setItem(STORAGE_EMAIL_KEY, email || 'Conectado');
 
       userEmailEl.textContent = email || 'Conectado';

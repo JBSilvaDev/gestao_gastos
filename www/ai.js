@@ -129,7 +129,7 @@ async function callGeminiWithFallback(userMessage, onProgress = () => {}) {
       onProgress(stepMsg);
 
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 25000);
+      const timeoutId = setTimeout(() => controller.abort(), 45000);
 
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.id)}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -171,7 +171,7 @@ async function callGeminiWithFallback(userMessage, onProgress = () => {}) {
         return { parsed, modelUsed: model.label };
       } catch (err) {
         clearTimeout(timeoutId);
-        const msg = err.name === 'AbortError' ? 'Timeout (25s)' : err.message;
+        const msg = err.name === 'AbortError' ? 'Timeout (45s)' : err.message;
         const errMsg = `${model.id} (chave #${kIdx + 1}): ${msg}`;
         console.warn(`[AI] Erro: ${errMsg}`);
         errors.push(errMsg);
@@ -235,7 +235,7 @@ async function executeAiActions(actions) {
         uuid,
         brDate,
         anoMes,
-        '',
+        d.ciclo || 'Outro',
         tipoSheet,
         d.category || tipoSheet,
         d.desc || d.category || 'Lançamento IA',
