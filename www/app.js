@@ -8,21 +8,36 @@ const STORAGE_TOKEN_KEY = 'gg_access_token';
 const STORAGE_EXPIRES_KEY = 'gg_token_expires_at';
 const STORAGE_EMAIL_KEY = 'gg_user_email';
 
+const CHART_COLORS = ['#f59e0b', '#8b5cf6', '#ef4444', '#3b82f6', '#ec4899', '#10b981'];
+
 let tokenClient = null;
 let accessToken = null;
 let transactions = [];
+let hideValues = false;
+let selectedPeriod = 'Mês atual + anterior';
+
+let savingsChart = null;
+let periodsChart = null;
+let expensesChart = null;
 
 const loginScreen = document.getElementById('login-screen');
 const appScreen = document.getElementById('app-screen');
 const btnGoogleLogin = document.getElementById('btn-google-login');
 const btnLogout = document.getElementById('btn-logout');
 const btnRefresh = document.getElementById('btn-refresh');
+const btnToggleEye = document.getElementById('btn-toggle-eye');
 const loginError = document.getElementById('login-error');
 const userEmailEl = document.getElementById('user-email');
+const periodBtn = document.getElementById('period-btn');
+const periodMenu = document.getElementById('period-menu');
 
 const totalIncomeEl = document.getElementById('total-income');
 const totalExpenseEl = document.getElementById('total-expense');
 const totalBalanceEl = document.getElementById('total-balance');
+const metricSavingsEl = document.getElementById('metric-savings');
+const savingsTitleEl = document.getElementById('savings-title');
+const savingsDescEl = document.getElementById('savings-desc');
+const expenseLegendEl = document.getElementById('expense-legend');
 
 const txForm = document.getElementById('transaction-form');
 const formTitle = document.getElementById('form-title');
@@ -38,8 +53,36 @@ const filterType = document.getElementById('filter-type');
 const txStatus = document.getElementById('tx-status');
 const txList = document.getElementById('tx-list');
 
+const tabViews = {
+  dashboard: document.getElementById('tab-dashboard'),
+  transactions: document.getElementById('tab-transactions'),
+  form: document.getElementById('tab-form'),
+};
+const navButtons = document.querySelectorAll('.bottom-nav [data-tab]');
+
+function switchTab(tabName) {
+  Object.entries(tabViews).forEach(([key, el]) => {
+    el.classList.toggle('hidden', key !== tabName);
+  });
+  navButtons.forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.tab === tabName);
+  });
+}
+
 function formatBRL(value) {
+  if (hideValues) return 'R$ •••••';
   return value.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+}
+
+function parseBRL(raw) {
+  if (!raw) return 0;
+  const cleaned = String(raw)
+    .replace(/R\$/g, '')
+    .replace(/\s+/g, '')
+    .replace(/\./g, '')
+    .replace(',', '.');
+  const num = parseFloat(cleaned);
+  return Number.isNaN(num) ? 0 : num;
 }
 
 function showLoginError(message) {
@@ -83,15 +126,132 @@ async function fetchUserEmail(token) {
   return data.email || '';
 }
 
-function parseBRL(raw) {
-  if (!raw) return 0;
-  const cleaned = String(raw)
-    .replace(/R\$/g, '')
-    .replace(/\s+/g, '')
-    .replace(/\./g, '')
-    .replace(',', '.');
-  const num = parseFloat(cleaned);
-  return Number.isNaN(num) ? 0 : num;
+const PT_MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+
+function isInCurrentOrPreviousMonth(periodLabel) {
+  const str = String(periodLabel || '').trim();
+  const now = new Date();
+  const currM = now.getMonth() + 1;
+  const currY = now.getFullYear();
+  const prevDate = new Date(currY, now.getMonth() - 1, 1);
+  const prevM = prevDate.getMonth() + 1;
+  const prevY = prevDate.getFullYear();
+
+  const match = str.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (match) {
+    const m = parseInt(match[2], 10);
+    const y = parseInt(match[3], 10);
+    return (m === currM && y === currY) || (m === prevM && y === prevY);
+  }
+
+  const lower = str.toLowerCase();
+  return lower.includes(PT_MONTHS[currM - 1]) || lower.includes(PT_MONTHS[prevM - 1]);
+}
+
+const PT_MONTH_NAMES = [
+  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+];
+
+function formatPeriodLabel(val) {
+  if (val === 'Todos') return 'Todos os períodos';
+  if (val === 'Mês atual + anterior') return 'Mês atual + mês anterior';
+  const match = val.match(/^(\d{4})-(\d{2})$/);
+  if (match) {
+    const mIdx = parseInt(match[2], 10) - 1;
+    return `${PT_MONTH_NAMES[mIdx] || match[2]} / ${match[1]}`;
+  }
+  return val;
+}
+
+function selectPeriod(val) {
+  selectedPeriod = val;
+  periodBtn.textContent = `${formatPeriodLabel(val)} ▾`;
+  periodMenu.classList.add('hidden');
+  populatePeriods();
+  renderAll();
+}
+
+function populatePeriods() {
+  const monthKeys = new Set();
+  transactions.forEach((t) => {
+    const match = String(t.date || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    if (match) {
+      monthKeys.add(`${match[3]}-${match[2]}`); // YYYY-MM
+    }
+  });
+
+  const validKeys = [...monthKeys];
+  if (selectedPeriod !== 'Todos' && selectedPeriod !== 'Mês atual + anterior' && !validKeys.includes(selectedPeriod)) {
+    const hasRecent = transactions.some((t) => isInCurrentOrPreviousMonth(t.date));
+    selectedPeriod = hasRecent ? 'Mês atual + anterior' : 'Todos';
+  }
+  periodBtn.textContent = `${formatPeriodLabel(selectedPeriod)} ▾`;
+
+  periodMenu.innerHTML = '';
+
+  const addOption = (container, value, label) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `period-option${selectedPeriod === value ? ' active' : ''}`;
+    btn.textContent = label;
+    btn.addEventListener('click', () => selectPeriod(value));
+    container.appendChild(btn);
+  };
+
+  addOption(periodMenu, 'Mês atual + anterior', 'Mês atual + mês anterior');
+  addOption(periodMenu, 'Todos', 'Todos os períodos');
+
+  const byYear = {};
+  validKeys.forEach((key) => {
+    const [year, month] = key.split('-');
+    if (!byYear[year]) byYear[year] = [];
+    byYear[year].push({ key, month: parseInt(month, 10) });
+  });
+
+  const years = Object.keys(byYear).sort((a, b) => b.localeCompare(a));
+  years.forEach((year, idx) => {
+    const yearBtn = document.createElement('button');
+    yearBtn.type = 'button';
+    yearBtn.className = 'period-year-btn';
+    const itemsDiv = document.createElement('div');
+    const isExpanded = idx === 0 || byYear[year].some((item) => item.key === selectedPeriod);
+    itemsDiv.className = `period-year-items${isExpanded ? '' : ' hidden'}`;
+    yearBtn.innerHTML = `<span>${year}</span><span>${isExpanded ? '▾' : '▸'}</span>`;
+
+    yearBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const hidden = itemsDiv.classList.toggle('hidden');
+      yearBtn.lastElementChild.textContent = hidden ? '▸' : '▾';
+    });
+
+    // Ordem de Dezembro (12) a Janeiro (1)
+    byYear[year]
+      .sort((a, b) => b.month - a.month)
+      .forEach(({ key, month }) => {
+        addOption(itemsDiv, key, PT_MONTH_NAMES[month - 1] || String(month));
+      });
+
+    periodMenu.appendChild(yearBtn);
+    periodMenu.appendChild(itemsDiv);
+  });
+}
+
+function getPeriodTransactions() {
+  if (selectedPeriod === 'Todos') return transactions;
+  if (selectedPeriod === 'Mês atual + anterior') {
+    return transactions.filter((t) => isInCurrentOrPreviousMonth(t.date));
+  }
+  // selectedPeriod no formato YYYY-MM
+  const [year, month] = selectedPeriod.split('-');
+  return transactions.filter((t) => {
+    const match = String(t.date || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+    return match && match[3] === year && match[2] === month;
+  });
+}
+
+function isUUID(str) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(str || '').trim());
 }
 
 async function loadTransactions() {
@@ -104,83 +264,179 @@ async function loadTransactions() {
 
     const rows = data.values || [];
     const parsed = [];
-    let currentPeriod = '';
 
-    rows.forEach((row, idx) => {
-      const colA = (row[0] || '').trim();
-      const colB = (row[1] || '').trim();
-      const colC = (row[2] || '').trim();
-      const colD = (row[3] || '').trim();
-      const colE = (row[4] || '').trim();
-      const colF = (row[5] || '').trim();
-      const colI = (row[8] || '').trim();
+    for (let idx = 1; idx < rows.length; idx++) {
+      const row = rows[idx];
+      if (!row || row.length < 6) continue;
 
-      if (colA && !colA.toLowerCase().startsWith('debitos') && !colA.toLowerCase().startsWith('adiantamento')) {
-        currentPeriod = colA;
-      }
+      const date = (row[1] || '').trim();
+      const anoMes = (row[2] || '').trim();
+      const ciclo = (row[3] || '').trim();
+      const rawType = (row[4] || '').trim().toLowerCase();
+      const type = rawType.startsWith('entrad') || rawType.startsWith('receit') ? 'Receita' : 'Despesa';
+      const desc = (row[5] || '').trim();
+      const col6 = (row[6] || '').trim();
+      const col7 = (row[7] || '').trim();
+      const col8 = (row[8] || '').trim();
 
-      // Ignora linhas de cabeçalho
-      if (colB === 'Entradas' || colD === 'Saidas') return;
+      // Detecta qual coluna tem o valor (F/G/H)
+      const amount = parseBRL(col7) || parseBRL(col6) || parseBRL(col8);
+      const category = col7 && !parseBRL(col6) ? col6 : ciclo || anoMes || type;
 
-      // Entrada (Colunas B e C)
-      if (colB && colB !== 'Entradas') {
-        const val = parseBRL(colC);
-        if (val > 0 || colC) {
-          parsed.push({
-            rowIndex: idx + 1,
-            date: currentPeriod,
-            type: 'Receita',
-            desc: colB,
-            category: colI || 'Entrada',
-            amount: val,
-          });
-        }
-      }
+      if (!desc && amount === 0) continue;
 
-      // Saída (Colunas D, E e F)
-      if (colD && colD !== 'Saidas') {
-        const valFinal = parseBRL(colF);
-        const valOrig = parseBRL(colE);
-        const val = valFinal > 0 ? valFinal : valOrig;
-        if (val > 0 || colE || colF) {
-          parsed.push({
-            rowIndex: idx + 1,
-            date: currentPeriod,
-            type: 'Despesa',
-            desc: colD,
-            category: colI || 'Saída',
-            amount: val,
-          });
-        }
-      }
-    });
+      parsed.push({
+        rowIndex: idx + 1,
+        date: date || anoMes,
+        type,
+        desc: desc || category,
+        category,
+        amount,
+      });
+    }
 
     transactions = parsed;
-    renderSummary();
-    renderList();
+    populatePeriods();
+    renderAll();
     setStatus(transactions.length ? '' : 'Nenhum lançamento encontrado.');
   } catch (err) {
     setStatus(`Erro ao carregar: ${err.message}`);
   }
 }
 
+function renderAll() {
+  renderSummary();
+  renderList();
+}
+
 function renderSummary() {
-  const income = transactions
-    .filter((t) => t.type === 'Receita')
-    .reduce((sum, t) => sum + t.amount, 0);
-  const expense = transactions
-    .filter((t) => t.type === 'Despesa')
-    .reduce((sum, t) => sum + t.amount, 0);
+  const list = getPeriodTransactions();
+  const income = list.filter((t) => t.type === 'Receita').reduce((s, t) => s + t.amount, 0);
+  const expense = list.filter((t) => t.type === 'Despesa').reduce((s, t) => s + t.amount, 0);
+  const balance = income - expense;
 
   totalIncomeEl.textContent = formatBRL(income);
   totalExpenseEl.textContent = formatBRL(expense);
-  totalBalanceEl.textContent = formatBRL(income - expense);
+  totalBalanceEl.textContent = formatBRL(balance);
+
+  const rawPct = income > 0 ? Math.round((balance / income) * 100) : 0;
+  const clampedPct = Math.max(0, Math.min(100, rawPct));
+  metricSavingsEl.textContent = `${rawPct}%`;
+  savingsTitleEl.textContent = balance >= 0 ? 'Parabéns!' : 'Atenção!';
+  savingsDescEl.textContent =
+    balance >= 0
+      ? `Sua economia neste período é de ${formatBRL(balance)} (${rawPct}% dos ganhos).`
+      : `Suas despesas superaram as receitas em ${formatBRL(Math.abs(balance))}.`;
+
+  renderCharts(list, clampedPct);
+}
+
+function renderCharts(periodList, savingsPct) {
+  if (typeof Chart === 'undefined') return;
+
+  // 1. Anel de Economia
+  if (savingsChart) savingsChart.destroy();
+  savingsChart = new Chart(document.getElementById('chart-savings'), {
+    type: 'doughnut',
+    data: {
+      datasets: [
+        {
+          data: [savingsPct, Math.max(0, 100 - savingsPct)],
+          backgroundColor: [savingsPct > 0 ? '#f59e0b' : '#ef4444', '#1e293b'],
+          borderWidth: 0,
+        },
+      ],
+    },
+    options: {
+      cutout: '76%',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { enabled: false } },
+    },
+  });
+
+  // 2. Principais Despesas (Top 6) + Legenda lateral
+  const expenseMap = {};
+  periodList
+    .filter((t) => t.type === 'Despesa' && t.amount > 0)
+    .forEach((t) => {
+      expenseMap[t.desc] = (expenseMap[t.desc] || 0) + t.amount;
+    });
+
+  const topExpenses = Object.entries(expenseMap)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6);
+
+  expenseLegendEl.innerHTML = '';
+  topExpenses.forEach(([name, val], i) => {
+    const li = document.createElement('li');
+    li.innerHTML = `
+      <span class="legend-left">
+        <span class="legend-dot" style="background:${CHART_COLORS[i % CHART_COLORS.length]}"></span>
+        <span class="legend-name">${name}</span>
+      </span>
+      <strong>${formatBRL(val)}</strong>
+    `;
+    expenseLegendEl.appendChild(li);
+  });
+
+  if (expensesChart) expensesChart.destroy();
+  expensesChart = new Chart(document.getElementById('chart-expenses'), {
+    type: 'doughnut',
+    data: {
+      labels: topExpenses.map(([name]) => name),
+      datasets: [
+        {
+          data: topExpenses.map(([, val]) => val),
+          backgroundColor: CHART_COLORS,
+          borderWidth: 0,
+        },
+      ],
+    },
+    options: {
+      cutout: '65%',
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+    },
+  });
+
+  // 3. Receitas vs Despesas por Período (sempre mostra todos os períodos)
+  const periodsMap = {};
+  transactions.forEach((t) => {
+    const key = t.date || 'Sem data';
+    if (!periodsMap[key]) periodsMap[key] = { income: 0, expense: 0 };
+    if (t.type === 'Receita') periodsMap[key].income += t.amount;
+    else periodsMap[key].expense += t.amount;
+  });
+
+  const periodLabels = Object.keys(periodsMap);
+  if (periodsChart) periodsChart.destroy();
+  periodsChart = new Chart(document.getElementById('chart-periods'), {
+    type: 'bar',
+    data: {
+      labels: periodLabels,
+      datasets: [
+        { label: 'Receitas', data: periodLabels.map((k) => periodsMap[k].income), backgroundColor: '#22c55e', borderRadius: 6 },
+        { label: 'Despesas', data: periodLabels.map((k) => periodsMap[k].expense), backgroundColor: '#ef4444', borderRadius: 6 },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { labels: { color: '#94a3b8' } } },
+      scales: {
+        x: { ticks: { color: '#94a3b8' }, grid: { display: false } },
+        y: { ticks: { color: '#94a3b8' }, grid: { color: 'rgba(255,255,255,0.06)' } },
+      },
+    },
+  });
 }
 
 function renderList() {
+  const list = getPeriodTransactions();
   const filter = filterType.value;
-  const filtered =
-    filter === 'Todos' ? transactions : transactions.filter((t) => t.type === filter);
+  const filtered = filter === 'Todos' ? list : list.filter((t) => t.type === filter);
 
   txList.innerHTML = '';
   filtered.forEach((tx) => {
@@ -217,6 +473,7 @@ function startEdit(tx) {
   txAmount.value = tx.amount;
   formTitle.textContent = 'Editar Lançamento';
   btnCancelEdit.classList.remove('hidden');
+  switchTab('form');
 }
 
 function resetForm() {
@@ -253,6 +510,7 @@ async function saveTransaction(e) {
       );
     }
     resetForm();
+    switchTab('transactions');
     await loadTransactions();
   } catch (err) {
     setStatus(`Erro ao salvar: ${err.message}`);
@@ -317,6 +575,7 @@ function initGoogleAuth() {
 
       loginScreen.classList.add('hidden');
       appScreen.classList.remove('hidden');
+      switchTab('dashboard');
       await loadTransactions();
     },
   });
@@ -343,9 +602,28 @@ btnLogout.addEventListener('click', () => {
 });
 
 btnRefresh.addEventListener('click', loadTransactions);
-btnCancelEdit.addEventListener('click', resetForm);
+btnToggleEye.addEventListener('click', () => {
+  hideValues = !hideValues;
+  renderAll();
+});
+periodBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  periodMenu.classList.toggle('hidden');
+});
+document.addEventListener('click', () => periodMenu.classList.add('hidden'));
+btnCancelEdit.addEventListener('click', () => {
+  resetForm();
+  switchTab('transactions');
+});
 txForm.addEventListener('submit', saveTransaction);
 filterType.addEventListener('change', renderList);
+
+navButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    if (btn.dataset.tab === 'form') resetForm();
+    switchTab(btn.dataset.tab);
+  });
+});
 
 window.addEventListener('load', async () => {
   if (window.google?.accounts?.oauth2) {
@@ -359,6 +637,7 @@ window.addEventListener('load', async () => {
     userEmailEl.textContent = localStorage.getItem(STORAGE_EMAIL_KEY) || 'Conectado';
     loginScreen.classList.add('hidden');
     appScreen.classList.remove('hidden');
+    switchTab('dashboard');
     await loadTransactions();
   }
 });

@@ -6,6 +6,7 @@
   <title>Gestão de Gastos</title>
   <link rel="stylesheet" href="styles.css" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
 <body>
   <!-- Tela de Login -->
@@ -23,10 +24,15 @@
 
   <!-- App Principal -->
   <div id="app-screen" class="app-screen hidden">
+    <!-- Topbar -->
     <header class="topbar">
-      <div>
-        <h2>Gestão de Gastos</h2>
+      <div class="topbar-user">
+        <div class="avatar">👤</div>
         <span id="user-email" class="user-email"></span>
+      </div>
+      <div class="period-dropdown">
+        <button id="period-btn" class="period-select" type="button">Todos os períodos ▾</button>
+        <div id="period-menu" class="period-menu hidden"></div>
       </div>
       <div class="topbar-actions">
         <button id="btn-refresh" class="btn-icon" title="Atualizar" type="button">↻</button>
@@ -35,79 +41,142 @@
     </header>
 
     <main class="container">
-      <!-- Cards de Resumo -->
-      <section class="summary-grid">
-        <article class="summary-card income">
-          <span>Receitas</span>
-          <strong id="total-income">R$ 0,00</strong>
-        </article>
-        <article class="summary-card expense">
-          <span>Despesas</span>
-          <strong id="total-expense">R$ 0,00</strong>
-        </article>
-        <article class="summary-card balance">
-          <span>Saldo</span>
-          <strong id="total-balance">R$ 0,00</strong>
-        </article>
-      </section>
+      <!-- ABA 1: PRINCIPAL (DASHBOARD) -->
+      <div id="tab-dashboard" class="tab-view">
+        <!-- Card Principal de Saldo -->
+        <section class="card balance-hero">
+          <span class="hero-label">Saldo do período</span>
+          <div class="hero-value-row">
+            <strong id="total-balance" class="hero-balance">R$ 0,00</strong>
+            <button id="btn-toggle-eye" class="btn-eye" type="button" title="Ocultar/Mostrar valores">👁️</button>
+          </div>
+          <div class="hero-split">
+            <div class="split-item">
+              <span class="circle-icon income-bg">↑</span>
+              <div>
+                <small>Receitas</small>
+                <strong id="total-income" class="income-text">R$ 0,00</strong>
+              </div>
+            </div>
+            <div class="split-item">
+              <span class="circle-icon expense-bg">↓</span>
+              <div>
+                <small>Despesas</small>
+                <strong id="total-expense" class="expense-text">R$ 0,00</strong>
+              </div>
+            </div>
+          </div>
+        </section>
 
-      <!-- Formulário de Lançamento -->
-      <section class="card">
-        <h3 id="form-title">Novo Lançamento</h3>
-        <form id="transaction-form" class="tx-form">
-          <input type="hidden" id="tx-row-index" />
-          <div class="form-row">
-            <label>
-              Data
-              <input type="date" id="tx-date" required />
-            </label>
-            <label>
-              Tipo
-              <select id="tx-type" required>
-                <option value="Despesa">Despesa</option>
-                <option value="Receita">Receita</option>
-              </select>
-            </label>
+        <!-- Economia Mensal -->
+        <section class="card section-card">
+          <h3>Economia no período</h3>
+          <div class="savings-box">
+            <div class="savings-ring-wrap">
+              <canvas id="chart-savings"></canvas>
+              <span id="metric-savings" class="savings-pct">0%</span>
+            </div>
+            <div class="savings-info">
+              <strong id="savings-title">Resumo</strong>
+              <p id="savings-desc">Sua economia neste período é de R$ 0,00</p>
+            </div>
           </div>
-          <div class="form-row">
-            <label>
-              Descrição
-              <input type="text" id="tx-desc" placeholder="Ex: Mercado, Salário..." required />
-            </label>
-            <label>
-              Categoria
-              <input type="text" id="tx-category" placeholder="Ex: Alimentação, Moradia" required />
-            </label>
-          </div>
-          <div class="form-row">
-            <label>
-              Valor (R$)
-              <input type="number" id="tx-amount" step="0.01" min="0.01" placeholder="0,00" required />
-            </label>
-          </div>
-          <div class="form-actions">
-            <button type="submit" id="btn-submit" class="btn-primary">Salvar</button>
-            <button type="button" id="btn-cancel-edit" class="btn-ghost hidden">Cancelar</button>
-          </div>
-        </form>
-      </section>
+        </section>
 
-      <!-- Lista de Lançamentos -->
-      <section class="card">
-        <div class="list-header">
-          <h3>Lançamentos</h3>
-          <select id="filter-type" class="filter-select">
-            <option value="Todos">Todos</option>
-            <option value="Receita">Receitas</option>
-            <option value="Despesa">Despesas</option>
-          </select>
-        </div>
-        <div id="tx-status" class="status-msg"></div>
-        <ul id="tx-list" class="tx-list"></ul>
-      </section>
+        <!-- Despesas por Categoria/Item -->
+        <section class="card section-card">
+          <h3>Principais despesas</h3>
+          <div class="donut-layout">
+            <div class="donut-wrap">
+              <canvas id="chart-expenses"></canvas>
+            </div>
+            <ul id="expense-legend" class="expense-legend"></ul>
+          </div>
+        </section>
+
+        <!-- Comparativo por Período -->
+        <section class="card section-card">
+          <h3>Receitas vs Despesas por período</h3>
+          <div class="bar-wrap">
+            <canvas id="chart-periods"></canvas>
+          </div>
+        </section>
+      </div>
+
+      <!-- ABA 2: TRANSAÇÕES -->
+      <div id="tab-transactions" class="tab-view hidden">
+        <section class="card">
+          <div class="list-header">
+            <h3>Transações</h3>
+            <select id="filter-type" class="filter-select">
+              <option value="Todos">Todos</option>
+              <option value="Receita">Receitas</option>
+              <option value="Despesa">Despesas</option>
+            </select>
+          </div>
+          <div id="tx-status" class="status-msg"></div>
+          <ul id="tx-list" class="tx-list"></ul>
+        </section>
+      </div>
+
+      <!-- ABA 3: NOVO / EDITAR LANÇAMENTO -->
+      <div id="tab-form" class="tab-view hidden">
+        <section class="card">
+          <h3 id="form-title">Novo Lançamento</h3>
+          <form id="transaction-form" class="tx-form">
+            <input type="hidden" id="tx-row-index" />
+            <div class="form-row">
+              <label>
+                Data
+                <input type="date" id="tx-date" required />
+              </label>
+              <label>
+                Tipo
+                <select id="tx-type" required>
+                  <option value="Despesa">Despesa</option>
+                  <option value="Receita">Receita</option>
+                </select>
+              </label>
+            </div>
+            <div class="form-row">
+              <label>
+                Descrição
+                <input type="text" id="tx-desc" placeholder="Ex: Mercado, Salário..." required />
+              </label>
+              <label>
+                Categoria
+                <input type="text" id="tx-category" placeholder="Ex: Alimentação, Moradia" required />
+              </label>
+            </div>
+            <div class="form-row">
+              <label>
+                Valor (R$)
+                <input type="number" id="tx-amount" step="0.01" min="0.01" placeholder="0,00" required />
+              </label>
+            </div>
+            <div class="form-actions">
+              <button type="submit" id="btn-submit" class="btn-primary">Salvar</button>
+              <button type="button" id="btn-cancel-edit" class="btn-ghost hidden">Cancelar</button>
+            </div>
+          </form>
+        </section>
+      </div>
     </main>
+
+    <!-- Bottom Navigation -->
+    <nav class="bottom-nav">
+      <button type="button" class="nav-btn active" data-tab="dashboard">
+        <span>🏠</span>
+        <small>Principal</small>
+      </button>
+      <button type="button" class="nav-fab" data-tab="form" title="Novo Lançamento">+</button>
+      <button type="button" class="nav-btn" data-tab="transactions">
+        <span>📋</span>
+        <small>Transações</small>
+      </button>
+    </nav>
   </div>
 
-  <script src="app.js"></script>
+  <script src="app.js?v=2"></script>
 </body>
 </html>
