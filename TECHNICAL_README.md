@@ -101,8 +101,10 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
   - **Entrada de Áudio:** Suporte a captura de voz via microfone (`MediaRecorder`) para envio de áudio e comandos por voz.
 - **Execução de Ações Estruturadas (`executeAiActions`):**
   - `insert`: adiciona novos lançamentos na planilha respeitando a inserção via `insertDimension`.
+  - `add_to_existing`: soma `addAmount` ao `Valor_Original` (Coluna H) de uma despesa pendente existente (ex: fatura de cartão de crédito ainda não paga) e concatena a nova entrada em `Observação` (Coluna L) via `appendCardObs`, atualizando `Updated_At` (Coluna R). Caso o usuário não informe o cartão, o prompt instrui o modelo a perguntar antes de agir.
   - `update`: atualiza colunas de lançamentos existentes com base no `rowIndex`.
   - `deactivate`: realiza exclusão lógica alterando `Ativo` para `FALSE`.
+- **Contexto de Pendências (`buildSpreadsheetContext`):** Inclui `despesasPendentes` com todas as despesas ativas não quitadas para identificação precisa de cartões em aberto independentemente do período selecionado.
 - **Mapeamento de Índices Absolutos:** Mapeamento rigoroso do `rowIndex` para evitar deslocamento de linhas durante execuções concorrentes de IA e atualizações em lote.
 
 ### 🛡️ Segurança e Prevenção contra XSS
@@ -116,7 +118,8 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
 - As novas linhas são inseridas na planilha usando o método `insertDimension` da Google Sheets API v4 para expandir dinamicamente a tabela formatada.
 - A linha de origem tem a coluna `Recorrencia` atualizada para `FALSE` para evitar duplicações.
 
-### 💳 Quitação, Reversão e Exclusão (`informPayment`, `revertPayment` e `deleteTransaction`)
+### 💳 Quitação, Reversão, Exclusão e Acúmulo em Cartão (`informPayment`, `revertPayment`, `deleteTransaction`, `saveTransaction`)
+- **Gastos no Cartão de Crédito (Inserção Manual):** Ao marcar **Gasto no Cartão de Crédito** no formulário de despesa (`www/index.html` / `www/app.js`), `populateCardItems` lista apenas os itens pendentes (não pagos) do mesmo mês da data informada (`AnoMes`) cuja categoria corresponda a cartão de crédito (`isCreditCardCategory`), além da opção `+ Novo cartão / item...`, com observação obrigatória do que foi gasto. Ao selecionar um item pendente existente, o valor informado é somado ao `Valor_Original` (Coluna H) e a descrição do gasto é anexada à `Observação` (Coluna L) via `appendCardObs`.
 - **Quitação:** Atualiza as colunas `Valor_Final` (Coluna I), `Status` (Coluna K = `Pago` ou `Recebido`), `Data_Pagamento` (Coluna N) e `Updated_At` (Coluna R) via `batchUpdate`.
 - **Reversão:** Limpa `Valor_Final` e `Data_Pagamento`, retornando o `Status` para `Pendente`.
 - **Exclusão Lógica e Modal Assíncrono:** Exibe modal personalizado de confirmação (`askDeleteConfirmation`) baseado em `Promise`. Ao confirmar, atualiza a coluna `Ativo` (Coluna P) para `FALSE` e grava `Updated_At` (Coluna R). O app ignora qualquer linha com `Ativo = FALSE` na leitura.

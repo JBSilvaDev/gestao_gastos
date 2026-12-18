@@ -94,6 +94,20 @@ function buildSpreadsheetContext() {
     dataPagamento: t.dataPagamento || '',
   }));
 
+  const isSettled = (status) => ['pago', 'recebido'].includes(String(status || '').trim().toLowerCase());
+  const despesasPendentes = activeTxs
+    .filter((t) => t.ativo && t.type === 'Despesa' && !isSettled(t.status))
+    .map((t) => ({
+      rowIndex: t.rowIndex,
+      data: t.date,
+      periodo: getAnoMes(t),
+      categoria: t.category,
+      descricao: t.desc,
+      valor: t.amount,
+      status: t.status || 'Pendente',
+      obs: t.obs || '',
+    }));
+
   const dataAtual = typeof getLocalIsoDate === 'function'
     ? getLocalIsoDate()
     : new Date().toLocaleDateString('sv-SE');
@@ -105,6 +119,7 @@ function buildSpreadsheetContext() {
     totalRegistros: activeTxs.length,
     categoriasExistentes: categories,
     resumoPorPeriodo,
+    despesasPendentes,
     lancamentos: compactTxs,
   };
 }
@@ -131,12 +146,22 @@ Responda SEMPRE em JSON válido (sem markdown \`\`\`json) com a seguinte estrutu
     // Opcional: inclua apenas se o usuário pediu para inserir, alterar ou desativar algo.
     // Para INSERIR:
     // { "type": "insert", "data": { "date": "DD/MM/YYYY", "type": "Despesa" | "Receita", "category": "...", "desc": "...", "amount": 123.45, "status": "Pago" | "Pendente", "obs": "...", "gastoFixo": false, "recorrencia": false } }
+    // Para SOMAR gasto em cartão de crédito / despesa pendente existente (soma o valor e adiciona na observação):
+    // { "type": "add_to_existing", "rowIndex": 12, "addAmount": 45.50, "obsEntry": "Almoço" } (obsEntry apenas com o que foi gasto, sem repetir o valor)
     // Para ALTERAR:
     // { "type": "update", "rowIndex": 12, "data": { "date": "...", "type": "...", "category": "...", "desc": "...", "amount": 123.45, "status": "...", "obs": "...", "gastoFixo": false, "recorrencia": false } }
     // Para DESATIVAR:
     // { "type": "deactivate", "rowIndex": 12 }
   ]
 }
+
+REGRAS PARA GASTOS NO CARTÃO DE CRÉDITO:
+- Sempre que o usuário informar um gasto no cartão de crédito (ex: "passei no cartão", "comprei no crédito", "gastei no cartão"):
+  1. Se o usuário NÃO informou em qual cartão foi o gasto, NÃO insira nem altere nada ("actions": []) e pergunte em "reply" em qual cartão foi feito o gasto.
+  2. Se o usuário informou o cartão, procure em "despesasPendentes" (e "lancamentos") um lançamento pendente (não Pago) correspondente a esse cartão no período adequado.
+  3. Se já existir um lançamento não pago para esse cartão: use a ação "add_to_existing" com o "rowIndex" dele, "addAmount" com o valor do novo gasto e "obsEntry" descrevendo o que foi gasto. O sistema somará automaticamente ao valor atual e concatenará na observação.
+  4. Se NÃO existir lançamento não pago para esse cartão: use "insert" com "type": "Despesa", "status": "Pendente", "desc" com o nome do cartão, "category" adequada (ex: "Cartão de Crédito" ou similar existente), "amount" com o valor e "obs" descrevendo o que foi gasto (ex: "Almoço (R$ 45,50)").
+- A cada inserção ou soma no cartão, preencha obrigatoriamente a observação ("obsEntry" ou "obs") com o que foi gasto.
 
 Se o usuário apenas fizer uma pergunta ou pedir sugestões, retorne "actions": [].
 Entenda valores em reais (R$), se é entrada (Receita) ou saída (Despesa), escolha a categoria mais adequada dentre as existentes (ou crie uma coerente se não houver), preencha observações quando relevante, identifique se já foi pago ou está pendente, e se é gasto fixo ou recorrente.`;
@@ -282,9 +307,9 @@ async function executeAiActions(actions) {
   const createdBy = loggedEmail && loggedEmail !== 'Conectado' ? loggedEmail : '';
   const nowBr = typeof formatNowBr === 'function' ? formatNowBr() : new Date().toLocaleString('pt-BR');
 
-  // Executa updates e deactivates antes de inserts para não deslocar rowIndex durante o lote
+  // Executa updates, add_to_existing e deactivates antes de inserts para não deslocar rowIndex durante o lote
   const orderedActions = [
-    ...actions.filter((a) => a.type === 'update' || a.type === 'deactivate'),
+    ...actions.filter((a) => a.type === 'update' || a.type === 'add_to_existing' || a.type === 'deactivate'),
     ...actions.filter((a) => a.type === 'insert'),
   ];
 
@@ -399,6 +424,39 @@ async function executeAiActions(actions) {
         }
       );
       logs.push(`Atualizado linha ${existing.rowIndex}: ${d.desc ?? existing.desc}`);
+    } else if (action.type === 'add_to_existing' && action.rowIndex) {
+      const existing = transactions.find((t) => t.rowIndex === Number(action.rowIndex));
+      if (!existing) continue;
+      const isSettledStatus = ['pago', 'recebido'].includes(String(existing.status || '').trim().toLowerCase());
+      if (isSettledStatus) continue;
+
+      const addVal = parseAiAmount(action.addAmount ?? action.amount);
+      if (addVal <= 0) continue;
+
+      const baseVal = existing.valOrig > 0 ? existing.valOrig : existing.amount;
+      const newAmount = Number((baseVal + addVal).toFixed(2));
+      const obsText = String(action.obsEntry || action.obs || 'Gasto no cartão').trim();
+      const formattedAmt = addVal.toFixed(2).replace('.', ',');
+      const obsEntryFallback = /R\$\s*\d/i.test(obsText) ? obsText : `${obsText} (R$ ${formattedAmt})`;
+      const newObs = typeof appendCardObs === 'function'
+        ? appendCardObs(existing.obs, obsText, addVal)
+        : (existing.obs ? `${existing.obs} | ${obsEntryFallback}` : obsEntryFallback);
+
+      await sheetsFetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            valueInputOption: 'USER_ENTERED',
+            data: [
+              { range: `${SHEET_NAME}!H${existing.rowIndex}`, values: [[newAmount]] },
+              { range: `${SHEET_NAME}!L${existing.rowIndex}`, values: [[newObs]] },
+              { range: `${SHEET_NAME}!R${existing.rowIndex}`, values: [[nowBr]] },
+            ],
+          }),
+        }
+      );
+      logs.push(`Somado R$ ${addVal.toFixed(2)} em "${existing.desc}" (Total: R$ ${newAmount.toFixed(2)})`);
     } else if (action.type === 'deactivate' && action.rowIndex) {
       const rowIdx = Number(action.rowIndex);
       const existing = transactions.find((t) => t.rowIndex === rowIdx);

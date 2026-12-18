@@ -144,12 +144,28 @@
                 </select>
               </label>
             </div>
-            <div class="form-row">
+            <div class="form-row" id="tx-credit-card-row">
+              <label class="checkbox-label">
+                <input type="checkbox" id="tx-credit-card" />
+                Gasto no Cartão de Crédito
+              </label>
+            </div>
+            <div class="form-row hidden" id="tx-card-select-row">
               <label>
+                Cartão / Item Pendente
+                <select id="tx-card-item">
+                  <option value="">Selecione...</option>
+                  <option value="__new__">+ Novo cartão / item...</option>
+                </select>
+              </label>
+              <div id="tx-card-preview" class="card-preview hidden"></div>
+            </div>
+            <div class="form-row" id="tx-desc-cat-row">
+              <label id="tx-desc-label">
                 Descrição
                 <input type="text" id="tx-desc" placeholder="Ex: Mercado, Salário..." required />
               </label>
-              <label>
+              <label id="tx-category-label">
                 Categoria
                 <select id="tx-category" required>
                   <option value="">Selecione...</option>
