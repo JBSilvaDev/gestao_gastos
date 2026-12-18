@@ -102,7 +102,7 @@ Se o usuário apenas fizer uma pergunta ou pedir sugestões, retorne "actions": 
 Entenda valores em reais (R$), se é entrada (Receita) ou saída (Despesa), escolha a categoria mais adequada dentre as existentes (ou crie uma coerente se não houver), preencha observações quando relevante, identifique se já foi pago ou está pendente, e se é gasto fixo ou recorrente.`;
 }
 
-async function callGeminiWithFallback(userMessage, onProgress = () => {}) {
+async function callGeminiWithFallback(userMessage, onProgress = () => {}, audioData = null) {
   onProgress('Buscando chaves de API na aba API_Keys...');
   console.log('[AI] Buscando chaves de API na aba API_Keys...');
   const apiKeys = await fetchUserApiKeys();
@@ -116,7 +116,15 @@ async function callGeminiWithFallback(userMessage, onProgress = () => {}) {
       role: msg.role === 'user' ? 'user' : 'model',
       parts: [{ text: msg.text }],
     })),
-    { role: 'user', parts: [{ text: userMessage }] },
+        {
+      role: 'user',
+      parts: audioData
+        ? [
+            { text: userMessage || 'Transcreva este �udio em portugu�s, entenda o contexto financeiro e execute ou responda ao que foi pedido.' },
+            { inlineData: { mimeType: audioData.mimeType, data: audioData.base64 } },
+          ]
+        : [{ text: userMessage }],
+    },
   ];
 
   const errors = [];
@@ -360,6 +368,95 @@ function initAiChat() {
   const badge = document.getElementById('ai-model-badge');
 
   if (!form || !input) return;
+
+  const micBtn = document.getElementById('ai-mic-btn');
+  let mediaRecorder = null;
+  let audioChunks = [];
+  let isRecording = false;
+
+  async function processAiRequest(displayText, promptText, audioData = null) {
+    if (aiIsProcessing) return;
+    appendAiMessage(displayText, 'user');
+    aiChatHistory.push({ role: 'user', text: displayText });
+
+    aiIsProcessing = true;
+    if (sendBtn) sendBtn.disabled = true;
+    if (micBtn) micBtn.disabled = true;
+    const loadingEl = appendAiMessage('Analisando...', 'bot');
+
+    try {
+      const { parsed, modelUsed } = await callGeminiWithFallback(
+        promptText,
+        (status) => {
+          if (loadingEl) loadingEl.textContent = "Analisando...\n[" + status + "]";
+        },
+        audioData
+      );
+      if (badge) badge.textContent = "Modelo ativo: " + modelUsed;
+
+      const replyText = parsed.reply || 'Pronto!';
+      if (loadingEl) loadingEl.textContent = replyText;
+      aiChatHistory.push({ role: 'model', text: replyText });
+
+      if (Array.isArray(parsed.actions) && parsed.actions.length > 0) {
+        const logs = await executeAiActions(parsed.actions);
+        for (const log of logs) {
+          appendAiMessage("? " + log, 'action');
+        }
+      }
+    } catch (err) {
+      if (loadingEl) loadingEl.textContent = err.message;
+    } finally {
+      aiIsProcessing = false;
+      if (sendBtn) sendBtn.disabled = false;
+      if (micBtn) micBtn.disabled = false;
+      input.focus();
+    }
+  }
+
+  if (micBtn && navigator.mediaDevices?.getUserMedia) {
+    micBtn.addEventListener('click', async () => {
+      if (aiIsProcessing) return;
+
+      if (!isRecording) {
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+          const mimeType = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : 'audio/mp4';
+          mediaRecorder = new MediaRecorder(stream, { mimeType });
+          audioChunks = [];
+
+          mediaRecorder.ondataavailable = (ev) => {
+            if (ev.data.size > 0) audioChunks.push(ev.data);
+          };
+
+          mediaRecorder.onstop = () => {
+            stream.getTracks().forEach((t) => t.stop());
+            const blob = new Blob(audioChunks, { type: mimeType });
+            const reader = new FileReader();
+            reader.onloadend = () => {
+              const base64 = String(reader.result).split(',')[1];
+              processAiRequest('🎤 Áudio enviado', '', { mimeType, base64 });
+            };
+            reader.readAsDataURL(blob);
+          };
+
+          mediaRecorder.start();
+          isRecording = true;
+          micBtn.classList.add('recording');
+          micBtn.title = 'Parar grava��o';
+        } catch (err) {
+          appendAiMessage("N�o foi poss�vel acessar o microfone: " + err.message, 'bot');
+        }
+      } else {
+        mediaRecorder.stop();
+        isRecording = false;
+        micBtn.classList.remove('recording');
+        micBtn.title = 'Gravar �udio';
+      }
+    });
+  } else if (micBtn) {
+    micBtn.style.display = 'none';
+  }
 
   const autoResize = () => {
     input.style.height = 'auto';
