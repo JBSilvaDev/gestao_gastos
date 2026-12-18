@@ -1,5 +1,5 @@
 const GOOGLE_CLIENT_ID = '624418514831-6qnj6tr42vb7dvom3ik7n0kc87gua220.apps.googleusercontent.com';
-const GOOGLE_SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email';
+const GOOGLE_SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile';
 const SPREADSHEET_ID = '15W20bARXrzi-pmdkGk5TTFyZbceGfHdBZibFfptjh8w';
 const SHEET_NAME = 'Base_Dados';
 const SHEET_GID = 1001;
@@ -7,6 +7,7 @@ const SHEET_GID = 1001;
 const STORAGE_TOKEN_KEY = 'gg_access_token';
 const STORAGE_EXPIRES_KEY = 'gg_token_expires_at';
 const STORAGE_EMAIL_KEY = 'gg_user_email';
+const STORAGE_NAME_KEY = 'gg_user_name';
 
 const CHART_COLORS = ['#f59e0b', '#8b5cf6', '#ef4444', '#3b82f6', '#ec4899', '#10b981'];
 
@@ -71,7 +72,7 @@ const tabViews = {
   form: document.getElementById('tab-form'),
   ai: document.getElementById('tab-ai'),
 };
-const navButtons = document.querySelectorAll('.bottom-nav [data-tab]');
+const navButtons = document.querySelectorAll('[data-tab]');
 
 function switchTab(tabName) {
   Object.entries(tabViews).forEach(([key, el]) => {
@@ -161,6 +162,9 @@ async function fetchUserEmail(token) {
   });
   if (!response.ok) return '';
   const data = await response.json();
+  const fallbackName = (data.email || '').split('@')[0].replace(/[._-]+/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase());
+  const displayName = data.name || data.given_name || fallbackName;
+  if (displayName) { localStorage.setItem(STORAGE_NAME_KEY, displayName); }
   return data.email || '';
 }
 
@@ -1096,7 +1100,7 @@ function initGoogleAuth() {
       const email = await fetchUserEmail(accessToken);
       localStorage.setItem(STORAGE_EMAIL_KEY, email || 'Conectado');
 
-      userEmailEl.textContent = email || 'Conectado';
+      userEmailEl.textContent = localStorage.getItem(STORAGE_NAME_KEY) || email || 'Conectado';
 
       loginScreen.classList.add('hidden');
       appScreen.classList.remove('hidden');
@@ -1121,6 +1125,7 @@ btnLogout.addEventListener('click', () => {
   localStorage.removeItem(STORAGE_TOKEN_KEY);
   localStorage.removeItem(STORAGE_EXPIRES_KEY);
   localStorage.removeItem(STORAGE_EMAIL_KEY);
+  localStorage.removeItem(STORAGE_NAME_KEY);
   userEmailEl.textContent = '';
   appScreen.classList.add('hidden');
   loginScreen.classList.remove('hidden');
@@ -1179,7 +1184,13 @@ window.addEventListener('load', async () => {
   const expiresAt = Number(localStorage.getItem(STORAGE_EXPIRES_KEY) || 0);
   if (savedToken && Date.now() < expiresAt) {
     accessToken = savedToken;
-    userEmailEl.textContent = localStorage.getItem(STORAGE_EMAIL_KEY) || 'Conectado';
+    userEmailEl.textContent = localStorage.getItem(STORAGE_NAME_KEY) || localStorage.getItem(STORAGE_EMAIL_KEY) || 'Conectado';
+    if (!localStorage.getItem(STORAGE_NAME_KEY)) {
+      fetchUserEmail(accessToken).then(() => {
+        const name = localStorage.getItem(STORAGE_NAME_KEY);
+        if (name) userEmailEl.textContent = name;
+      }).catch(() => {});
+    }
     loginScreen.classList.add('hidden');
     appScreen.classList.remove('hidden');
     switchTab('dashboard');
