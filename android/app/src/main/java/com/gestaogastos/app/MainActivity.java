@@ -20,6 +20,7 @@ import java.util.List;
 
 public class MainActivity extends BridgeActivity implements ModifiedMainActivityForSocialLoginPlugin {
     private static final int REQUEST_RUNTIME_PERMISSIONS = 1001;
+    private PermissionRequest pendingAudioPermissionRequest;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -39,12 +40,12 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
                                         == PackageManager.PERMISSION_GRANTED) {
                                     request.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE });
                                 } else {
+                                    pendingAudioPermissionRequest = request;
                                     ActivityCompat.requestPermissions(
                                             MainActivity.this,
                                             new String[] { Manifest.permission.RECORD_AUDIO },
                                             REQUEST_RUNTIME_PERMISSIONS
                                     );
-                                    request.deny();
                                 }
                                 return;
                             }
@@ -86,6 +87,21 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
                 startActivity(intent);
             } catch (Exception ignored) {
                 // Alguns aparelhos não expõem essa tela diretamente
+            }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_RUNTIME_PERMISSIONS && pendingAudioPermissionRequest != null) {
+            PermissionRequest req = pendingAudioPermissionRequest;
+            pendingAudioPermissionRequest = null;
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO)
+                    == PackageManager.PERMISSION_GRANTED) {
+                req.grant(new String[] { PermissionRequest.RESOURCE_AUDIO_CAPTURE });
+            } else {
+                req.deny();
             }
         }
     }

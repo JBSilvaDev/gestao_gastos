@@ -143,7 +143,7 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
 - `WAKE_LOCK`: permite manter o processador/tela ativos durante requisições da IA.
 - `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: mantém a aplicação ativa em segundo plano mesmo sob economia de bateria do sistema.
 - `POST_NOTIFICATIONS`: envio de notificações de conclusão de ações financeiras da IA.
-- `RECORD_AUDIO`: captura de voz do microfone concedida nativamente via `WebChromeClient.onPermissionRequest` no `MainActivity.java`.
+- `RECORD_AUDIO` e `MODIFY_AUDIO_SETTINGS`: captura de voz do microfone concedida nativamente via `WebChromeClient.onPermissionRequest` (e `onRequestPermissionsResult`) no `MainActivity.java`, com fallback de constraints em `www/ai.js` para evitar erro `Could not start audio source` no Android WebView.
 - `EdgeToEdge.enable(this)` no `MainActivity.java`: estende a WebView sob as barras do sistema (combinado com `env(safe-area-inset-*)` no CSS).
 - `WebChromeClient.onPermissionRequest`: concessão nativa de `RESOURCE_AUDIO_CAPTURE` no `MainActivity.java` quando `RECORD_AUDIO` está autorizado.
 

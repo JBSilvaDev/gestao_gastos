@@ -581,12 +581,38 @@ async function processAiRequest(displayText, promptText, audioData = null) {
 
   if (micBtn && navigator.mediaDevices?.getUserMedia) {
     let recordingStartTime = 0;
+    let isStartingRecording = false;
+    let cancelledWhileStarting = false;
+
+    const getAudioStreamWithFallback = async () => {
+      const attempts = [
+        { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } },
+        { audio: true },
+      ];
+      let lastErr;
+      for (const constraints of attempts) {
+        try {
+          return await navigator.mediaDevices.getUserMedia(constraints);
+        } catch (err) {
+          lastErr = err;
+        }
+      }
+      throw lastErr;
+    };
+
     const startRecording = async (e) => {
       e.preventDefault();
-      if (aiIsProcessing || isRecording) return;
+      if (aiIsProcessing || isRecording || isStartingRecording) return;
+      isStartingRecording = true;
+      cancelledWhileStarting = false;
+      let stream = null;
       try {
         micBtn.setPointerCapture?.(e.pointerId);
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stream = await getAudioStreamWithFallback();
+        if (cancelledWhileStarting) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         const mimeType = ['audio/webm', 'audio/mp4', 'audio/ogg'].find((t) => MediaRecorder.isTypeSupported(t)) || '';
         mediaRecorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
         const activeMimeType = mediaRecorder.mimeType || mimeType || 'audio/webm';
@@ -615,11 +641,18 @@ async function processAiRequest(displayText, promptText, audioData = null) {
         micBtn.classList.add('recording');
         micBtn.title = 'Solte para enviar';
       } catch (err) {
+        if (stream) stream.getTracks().forEach((t) => t.stop());
         appendAiMessage('Não foi possível acessar o microfone: ' + err.message, 'bot');
+      } finally {
+        isStartingRecording = false;
       }
     };
 
     const stopRecording = () => {
+      if (isStartingRecording) {
+        cancelledWhileStarting = true;
+        return;
+      }
       if (!isRecording || !mediaRecorder) return;
       if (mediaRecorder.state !== 'inactive') {
         mediaRecorder.stop();
