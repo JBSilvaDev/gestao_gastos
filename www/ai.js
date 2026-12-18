@@ -453,23 +453,25 @@ function initAiChat() {
   let isRecording = false;
 
   async function notifyActionFinished(actionText) {
-  if (!('Notification' in window)) {
-    console.warn('[AI] API de Notification não suportada neste navegador.');
-    return;
-  }
-  try {
-    if (Notification.permission === 'default') {
-      await Notification.requestPermission();
+    try {
+      if (window.Capacitor?.Plugins?.LocalNotifications) {
+        await window.Capacitor.Plugins.LocalNotifications.schedule({
+          notifications: [{ id: Math.floor(Date.now() % 100000), title: 'Gestão de Gastos', body: actionText }]
+        });
+        return;
+      }
+      if (typeof window.Notification === 'function' && 'permission' in window.Notification) {
+        if (Notification.permission === 'default') {
+          await Notification.requestPermission();
+        }
+        if (Notification.permission === 'granted') {
+          new Notification('Gestão de Gastos', { body: actionText });
+        }
+      }
+    } catch (err) {
+      console.warn('[AI] Não foi possível exibir notificação:', err);
     }
-    console.log('[AI] Notification.permission:', Notification.permission);
-    if (Notification.permission === 'granted') {
-      const n = new Notification('Gestão de Gastos', { body: actionText });
-      n.onerror = (err) => console.error('[AI] Erro ao exibir notificação:', err);
-    }
-  } catch (err) {
-    console.error('[AI] Erro na notificação:', err);
   }
-}
 async function processAiRequest(displayText, promptText, audioData = null) {
     if (aiIsProcessing) return;
     appendAiMessage(displayText, 'user');

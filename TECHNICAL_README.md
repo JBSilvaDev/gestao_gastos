@@ -133,12 +133,18 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
 - **Java JDK**: 21 (Temurin) para compilação Android/Gradle.
 - **Android Studio / Android SDK**: para execução e testes locais no emulador/dispositivo.
 
-### Permissões Nativas do Android (`AndroidManifest.xml`)
+### Permissões e Suporte Nativo no Android (`MainActivity.java` & `AndroidManifest.xml`)
 - `INTERNET`: acesso à API do Google Sheets e serviços Gemini.
 - `WAKE_LOCK`: permite manter o processador/tela ativos durante requisições da IA.
-- `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: evita encerramento do processo em segundo plano por otimização de bateria.
+- `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: mantém a aplicação ativa em segundo plano mesmo sob economia de bateria do sistema.
 - `POST_NOTIFICATIONS`: envio de notificações de conclusão de ações financeiras da IA.
-- `RECORD_AUDIO`: captura de voz do microfone para mensagens de áudio na IA.
+- `RECORD_AUDIO`: captura de voz do microfone concedida nativamente via `WebChromeClient.onPermissionRequest` no `MainActivity.java`.
+- `WebChromeClient.onCreateWindow`: roteamento de popups de autenticação do Google Identity Services (GIS) no WebView.
+
+### Testes Unitários e Instrumentados
+- Pacote de testes atualizado para `com.gestaogastos.app`:
+  - `ExampleUnitTest.java`: testes locais de unidade.
+  - `ExampleInstrumentedTest.java`: testes instrumentados validando o `applicationId` da aplicação.
 
 ### Credenciais OAuth & Google Sheets
 - **Client ID Google OAuth**: configurado na constante `GOOGLE_CLIENT_ID` em `www/app.js`.

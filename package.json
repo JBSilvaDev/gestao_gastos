@@ -2,11 +2,11 @@
   "name": "gestao-gastos",
   "version": "1.0.0",
   "description": "Aplicativo gestor de gastos com Capacitor",
-  "main": "index.js",
+  "main": "www/app.js",
   "scripts": {
-    "build": "echo \"No build step configured yet\"",
-    "cap:sync": "npx cap sync android",
-    "cap:open": "npx cap open android"
+    "build": "node -c www/app.js && node -c www/ai.js && npx @capacitor/cli copy android",
+    "cap:sync": "npx @capacitor/cli copy android",
+    "cap:open": "npx @capacitor/cli open android"
   },
   "keywords": [
     "capacitor",
