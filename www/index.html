@@ -11,7 +11,7 @@
       document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=14" />
+  <link rel="stylesheet" href="styles.css?v=18" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
@@ -258,9 +258,45 @@
             </div>
           </div>
           <form id="ai-chat-form" class="ai-chat-form">
-            <textarea id="ai-chat-input" rows="1" placeholder="Ex: Gastei 45 no almoço hoje no débito..." autocomplete="off" required></textarea>
-            <button type="button" id="ai-mic-btn" class="ai-mic-btn" title="Gravar áudio">🎤</button>
-            <button type="submit" id="ai-send-btn" class="btn-primary">Enviar</button>
+            <div class="ai-input-wrap">
+              <textarea id="ai-chat-input" rows="1" placeholder="Ex: Gastei 45 no almoço hoje no débito..." autocomplete="off" required></textarea>
+              <button type="button" id="ai-mic-btn" class="ai-mic-btn" title="Segure para gravar áudio" aria-label="Gravar áudio">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"></path>
+                  <line x1="12" x2="12" y1="19" y2="22"></line>
+                </svg>
+              </button>
+            </div>
+            <button type="submit" id="ai-send-btn" class="ai-send-btn" title="Enviar mensagem" aria-label="Enviar mensagem">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="44" height="44" aria-hidden="true">
+                <defs>
+                  <linearGradient id="ai-send-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" style="stop-color: var(--ai-send-bg-1)" />
+                    <stop offset="100%" style="stop-color: var(--ai-send-bg-2)" />
+                  </linearGradient>
+                  <clipPath id="ai-send-clip">
+                    <circle cx="50" cy="50" r="46" />
+                  </clipPath>
+                </defs>
+                <circle cx="50" cy="50" r="46" fill="url(#ai-send-grad)" style="stroke: var(--ai-send-border)" stroke-width="3.5" />
+                <g clip-path="url(#ai-send-clip)" opacity="0.16">
+                  <polygon points="0,0 50,0 25,40" style="fill: var(--ai-send-plane)" />
+                  <polygon points="50,0 100,0 70,35" style="fill: var(--ai-send-bg-2)" />
+                  <polygon points="0,0 25,40 0,60" style="fill: var(--ai-send-border)" />
+                  <polygon points="25,40 70,35 50,80" style="fill: var(--ai-send-plane)" />
+                  <polygon points="70,35 100,0 100,65" style="fill: var(--ai-send-border)" />
+                  <polygon points="0,60 25,40 50,80" style="fill: var(--ai-send-bg-1)" />
+                  <polygon points="50,80 100,65 100,100 0,100" style="fill: var(--ai-send-plane)" />
+                </g>
+                <g style="fill: var(--ai-send-plane)">
+                  <polygon points="20,51 80,26 38,57" />
+                  <polygon points="44,61 80,26 65,67" />
+                  <polygon points="40,59 80,26 42,76 35,59" opacity="0.82" />
+                  <polygon points="43,75 46,63 52,66" opacity="0.6" />
+                </g>
+              </svg>
+            </button>
           </form>
         </section>
       </div>

@@ -21,6 +21,10 @@
   --ai-action-bg: rgba(22, 163, 74, 0.12);
   --ai-action-text: #15803d;
   --input-bg: #eef2f6;
+  --ai-send-bg-1: #e6ebf1;
+  --ai-send-bg-2: #d5dce4;
+  --ai-send-border: #b8c4d4;
+  --ai-send-plane: #1e293b;
   --radius: 16px;
 }
 
@@ -47,6 +51,10 @@
   --ai-action-bg: rgba(16, 185, 129, 0.14);
   --ai-action-text: #6ee7b7;
   --input-bg: rgba(255, 255, 255, 0.06);
+  --ai-send-bg-1: #1e293b;
+  --ai-send-bg-2: #334155;
+  --ai-send-border: rgba(148, 163, 184, 0.4);
+  --ai-send-plane: #f8fafc;
 }
 
 * {
@@ -1296,14 +1304,34 @@ textarea:focus-visible {
   margin-top: 8px;
 }
 
-.ai-chat-form textarea {
+.ai-input-wrap {
   flex: 1;
-  min-height: 42px;
-  max-height: 120px;
-  padding: 10px 14px;
-  border-radius: 14px;
+  min-width: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  min-height: 44px;
+  padding: 4px 6px 4px 16px;
+  border-radius: 24px;
   border: 1px solid var(--border-strong);
   background: var(--input-bg);
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.ai-input-wrap:focus-within {
+  border-color: #3b82f6;
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.ai-chat-form textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 36px;
+  max-height: 120px;
+  padding: 7px 4px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
   color: var(--text);
   font-family: inherit;
   font-size: 0.92rem;
@@ -1313,23 +1341,43 @@ textarea:focus-visible {
   scrollbar-width: none;
   -ms-overflow-style: none;
   outline: none;
-  transition: border-color 0.2s, background 0.2s;
-}
-
-.ai-chat-form textarea:focus {
-  border-color: #3b82f6;
-  background: rgba(255, 255, 255, 0.09);
 }
 
 .ai-chat-form textarea::placeholder {
   color: #94a3b8;
 }
 
-.ai-chat-form button {
-  height: 42px;
-  padding: 0 18px;
-  border-radius: 14px;
+.ai-chat-form #ai-send-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+  cursor: pointer;
   flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s, opacity 0.2s;
+}
+
+.ai-chat-form #ai-send-btn:hover:not(:disabled) {
+  transform: scale(1.06);
+}
+
+.ai-chat-form #ai-send-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.ai-chat-form #ai-send-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .ai-chat-form textarea::-webkit-scrollbar {
@@ -1337,13 +1385,13 @@ textarea:focus-visible {
 }
 
 .ai-mic-btn {
-  height: 42px;
-  width: 42px;
-  border-radius: 14px;
-  border: 1px solid var(--border-strong);
-  background: var(--input-bg);
-  color: var(--text);
-  font-size: 1.1rem;
+  height: 36px;
+  width: 36px;
+  padding: 0;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--muted, #94a3b8);
   cursor: pointer;
   touch-action: none;
   user-select: none;
@@ -1352,12 +1400,17 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background 0.2s, border-color 0.2s, transform 0.15s;
+  transition: background 0.2s, color 0.2s, transform 0.15s;
+}
+
+.ai-mic-btn:hover {
+  color: var(--text);
+  background: rgba(148, 163, 184, 0.14);
 }
 
 .ai-mic-btn.recording {
-  background: rgba(239, 68, 68, 0.25);
-  border-color: #ef4444;
+  background: rgba(239, 68, 68, 0.22);
+  color: #ef4444;
   animation: aiMicPulse 1.2s infinite;
 }
 
