@@ -485,12 +485,119 @@ async function executeAiActions(actions) {
   return logs;
 }
 
+function escapeAiHtml(str) {
+  if (typeof escapeHtml === 'function') return escapeHtml(str);
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function formatAiInlineMarkdown(text) {
+  let html = escapeAiHtml(text);
+  html = html.replace(/`([^`\n]+)`/g, '<code>$1</code>');
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/__([^_]+)__/g, '<strong>$1</strong>');
+  html = html.replace(/(^|[^\w*])\*([^*\n]+)\*(?!\*)/g, '$1<em>$2</em>');
+  return html;
+}
+
+function renderAiMarkdown(rawText) {
+  const normalized = String(rawText ?? '').replace(/\r\n/g, '\n');
+  const codeBlocks = [];
+  const withPlaceholders = normalized.replace(/```(?:\w+)?\n?([\s\S]*?)```/g, (_, code) => {
+    const idx = codeBlocks.length;
+    codeBlocks.push(`<pre><code>${escapeAiHtml(code.replace(/\n$/, ''))}</code></pre>`);
+    return `\n@@CODEBLOCK_${idx}@@\n`;
+  });
+
+  const lines = withPlaceholders.split('\n');
+  const out = [];
+  let inUl = false;
+  let inOl = false;
+
+  const closeLists = () => {
+    if (inUl) { out.push('</ul>'); inUl = false; }
+    if (inOl) { out.push('</ol>'); inOl = false; }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+
+    const codeMatch = line.match(/^@@CODEBLOCK_(\d+)@@$/);
+    if (codeMatch) {
+      closeLists();
+      out.push(codeBlocks[Number(codeMatch[1])] || '');
+      continue;
+    }
+
+    if (!line) {
+      closeLists();
+      continue;
+    }
+
+    if (/^[-*_]{3,}$/.test(line)) {
+      closeLists();
+      out.push('<hr />');
+      continue;
+    }
+
+    const headingMatch = line.match(/^(#{1,4})\s+(.+)$/);
+    if (headingMatch) {
+      closeLists();
+      const level = Math.min(headingMatch[1].length + 1, 5);
+      out.push(`<h${level}>${formatAiInlineMarkdown(headingMatch[2])}</h${level}>`);
+      continue;
+    }
+
+    const ulMatch = line.match(/^[-*•]\s+(.+)$/);
+    if (ulMatch) {
+      if (inOl) { out.push('</ol>'); inOl = false; }
+      if (!inUl) { out.push('<ul>'); inUl = true; }
+      out.push(`<li>${formatAiInlineMarkdown(ulMatch[1])}</li>`);
+      continue;
+    }
+
+    const olMatch = line.match(/^\d+[.)]\s+(.+)$/);
+    if (olMatch) {
+      if (inUl) { out.push('</ul>'); inUl = false; }
+      if (!inOl) { out.push('<ol>'); inOl = true; }
+      out.push(`<li>${formatAiInlineMarkdown(olMatch[1])}</li>`);
+      continue;
+    }
+
+    const quoteMatch = line.match(/^>\s+(.+)$/);
+    if (quoteMatch) {
+      closeLists();
+      out.push(`<blockquote>${formatAiInlineMarkdown(quoteMatch[1])}</blockquote>`);
+      continue;
+    }
+
+    closeLists();
+    out.push(`<p>${formatAiInlineMarkdown(line)}</p>`);
+  }
+
+  closeLists();
+  return out.join('');
+}
+
+function setAiMessageContent(el, text, type = 'bot') {
+  if (!el) return;
+  if (type === 'bot') {
+    el.innerHTML = renderAiMarkdown(text);
+  } else {
+    el.textContent = text;
+  }
+}
+
 function appendAiMessage(text, type = 'bot') {
   const container = document.getElementById('ai-messages');
   if (!container) return null;
   const div = document.createElement('div');
   div.className = `ai-msg ai-msg-${type}`;
-  div.textContent = text;
+  setAiMessageContent(div, text, type);
   container.appendChild(div);
   container.scrollTop = container.scrollHeight;
   return div;
@@ -552,7 +659,11 @@ async function processAiRequest(displayText, promptText, audioData = null) {
       if (badge) badge.textContent = "Modelo ativo: " + modelUsed;
 
       const replyText = parsed.reply || 'Pronto!';
-      if (loadingEl) loadingEl.textContent = replyText;
+      if (loadingEl) {
+        setAiMessageContent(loadingEl, replyText, 'bot');
+        const msgContainer = document.getElementById('ai-messages');
+        if (msgContainer) msgContainer.scrollTop = msgContainer.scrollHeight;
+      }
 
       const userHistoryText = audioData
         ? (parsed.transcript ? `[Áudio]: ${parsed.transcript}` : `[Áudio respondido]: ${replyText}`)
