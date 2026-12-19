@@ -1612,7 +1612,12 @@ function renderViewExtract(tx) {
   const formEl = document.getElementById('view-extract-form');
   if (!section || !labelEl || !listEl) return;
 
-  const childItems = (tx.uuid && cardItemsByParentUuid[tx.uuid]) ? cardItemsByParentUuid[tx.uuid] : [];
+  const childItems = ((tx.uuid && cardItemsByParentUuid[tx.uuid]) ? [...cardItemsByParentUuid[tx.uuid]] : [])
+    .sort((a, b) =>
+      parseBrDateTimeMs(b.date) - parseBrDateTimeMs(a.date) ||
+      parseBrDateTimeMs(b.createdAt) - parseBrDateTimeMs(a.createdAt) ||
+      b.rowIndex - a.rowIndex
+    );
   const showExtract = isCreditCardCategory(tx.category) || childItems.length > 0;
   section.classList.toggle('hidden', !showExtract);
   if (!showExtract) return;
