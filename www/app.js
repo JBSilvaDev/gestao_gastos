@@ -1469,9 +1469,6 @@ function closePaymentModal() {
 }
 
 paymentCancelBtn.addEventListener('click', closePaymentModal);
-paymentModal.addEventListener('click', (e) => {
-  if (e.target === paymentModal) closePaymentModal();
-});
 
 function informPayment(tx) {
   activePaymentTx = tx;
@@ -1634,15 +1631,16 @@ function renderViewExtract(tx) {
   ul.className = 'view-extract-list';
 
   childItems.forEach((item) => {
+    const isEntry = item.amount < 0;
     const li = document.createElement('li');
-    li.className = 'view-extract-item';
+    li.className = `view-extract-item${isEntry ? ' is-entry' : ''}`;
     li.innerHTML = `
       <div class="view-extract-info">
         <strong>${escapeHtml(item.desc)}</strong>
-        <small>${escapeHtml(item.date || '-')}</small>
+        <small>${escapeHtml(item.date || '-')}${isEntry ? ' • Entrada' : ''}</small>
       </div>
       <div class="view-extract-right">
-        <span class="view-extract-val">${escapeHtml(formatBRL(item.amount))}</span>
+        <span class="view-extract-val${isEntry ? ' is-entry' : ''}">${isEntry ? '+ ' : ''}${escapeHtml(formatBRL(Math.abs(item.amount)))}</span>
         ${canEdit ? `
           <div class="view-extract-actions">
             <button type="button" class="btn-ghost btn-sm" data-extract-action="edit">Editar</button>
@@ -1655,13 +1653,16 @@ function renderViewExtract(tx) {
     if (canEdit) {
       li.querySelector('[data-extract-action="edit"]')?.addEventListener('click', () => {
         const editRowInput = document.getElementById('view-extract-edit-row');
+        const typeSelect = document.getElementById('view-extract-type');
         const dateInput = document.getElementById('view-extract-date');
         const amountInput = document.getElementById('view-extract-amount');
         const descInput = document.getElementById('view-extract-desc');
         if (!formEl || !editRowInput || !dateInput || !amountInput || !descInput) return;
         editRowInput.value = String(item.rowIndex);
+        if (typeSelect) typeSelect.value = item.amount < 0 ? 'Entrada' : 'Saida';
         dateInput.value = toInputDate(item.date) || getLocalIsoDate();
-        amountInput.value = item.amount ? item.amount.toFixed(2).replace('.', ',') : '';
+        const absAmt = Math.abs(item.amount);
+        amountInput.value = absAmt ? absAmt.toFixed(2).replace('.', ',') : '';
         descInput.value = item.desc || '';
         formEl.classList.remove('hidden');
         descInput.focus();
@@ -1754,9 +1755,6 @@ if (viewModalEl && viewCloseBtn) {
     viewModalEl.classList.add('hidden');
   };
   viewCloseBtn.addEventListener('click', closeViewModal);
-  viewModalEl.addEventListener('click', (e) => {
-    if (e.target === viewModalEl) closeViewModal();
-  });
 }
 
 const viewExtractAddBtn = document.getElementById('view-extract-add-btn');
@@ -1766,6 +1764,8 @@ const viewExtractCancelBtn = document.getElementById('view-extract-cancel-btn');
 if (viewExtractAddBtn && viewExtractForm) {
   viewExtractAddBtn.addEventListener('click', () => {
     document.getElementById('view-extract-edit-row').value = '';
+    const typeSelect = document.getElementById('view-extract-type');
+    if (typeSelect) typeSelect.value = 'Saida';
     document.getElementById('view-extract-date').value = getLocalIsoDate();
     document.getElementById('view-extract-amount').value = '';
     document.getElementById('view-extract-desc').value = '';
@@ -1786,15 +1786,17 @@ if (viewExtractForm) {
     if (!activeViewTx) return;
     const tx = activeViewTx;
     const editRowVal = document.getElementById('view-extract-edit-row').value;
+    const itemType = document.getElementById('view-extract-type')?.value || 'Saida';
     const isoDate = document.getElementById('view-extract-date').value;
     const desc = document.getElementById('view-extract-desc').value.trim();
-    const amount = parseBRL(document.getElementById('view-extract-amount').value);
+    const rawAmount = parseBRL(document.getElementById('view-extract-amount').value);
 
-    if (!isoDate || !desc || !Number.isFinite(amount) || amount <= 0) {
+    if (!isoDate || !desc || !Number.isFinite(rawAmount) || rawAmount <= 0) {
       setStatus('Preencha data, descrição e valor maior que zero.');
       return;
     }
 
+    const signedAmount = itemType === 'Entrada' ? -Math.abs(rawAmount) : Math.abs(rawAmount);
     const brDate = toBrDate(isoDate);
     viewExtractForm.classList.add('hidden');
     setStatus('Salvando item no extrato...');
@@ -1804,12 +1806,12 @@ if (viewExtractForm) {
         const childList = (tx.uuid && cardItemsByParentUuid[tx.uuid]) || [];
         const targetItem = childList.find((i) => String(i.rowIndex) === editRowVal);
         if (targetItem) {
-          await updateCardExtractItem(targetItem, { date: brDate, desc, amount });
-          newValOrig = Math.max(0, Number((tx.valOrig + (amount - targetItem.amount)).toFixed(2)));
+          await updateCardExtractItem(targetItem, { date: brDate, desc, amount: signedAmount });
+          newValOrig = Math.max(0, Number((tx.valOrig + (signedAmount - targetItem.amount)).toFixed(2)));
         }
       } else {
-        await addCardExtractItem({ parentUuid: tx.uuid, date: brDate, desc, amount });
-        newValOrig = Number((tx.valOrig + amount).toFixed(2));
+        await addCardExtractItem({ parentUuid: tx.uuid, date: brDate, desc, amount: signedAmount });
+        newValOrig = Math.max(0, Number((tx.valOrig + signedAmount).toFixed(2)));
       }
       await updateParentValOrig(tx, newValOrig);
       await loadTransactions(true);
@@ -1833,16 +1835,13 @@ function askDeleteConfirmation() {
       modal.classList.add('hidden');
       cancelBtn.removeEventListener('click', onCancel);
       confirmBtn.removeEventListener('click', onConfirm);
-      modal.removeEventListener('click', onOverlay);
       resolve(result);
     };
     const onCancel = () => cleanup(false);
     const onConfirm = () => cleanup(true);
-    const onOverlay = (e) => { if (e.target === modal) cleanup(false); };
 
     cancelBtn.addEventListener('click', onCancel);
     confirmBtn.addEventListener('click', onConfirm);
-    modal.addEventListener('click', onOverlay);
     modal.classList.remove('hidden');
   });
 }

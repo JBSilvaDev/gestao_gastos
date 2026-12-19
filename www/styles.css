@@ -995,6 +995,10 @@ textarea:focus-visible {
   z-index: 1000;
 }
 
+#delete-modal {
+  z-index: 1100;
+}
+
 .modal-card {
   width: 100%;
   max-width: 380px;
@@ -1155,7 +1159,8 @@ textarea:focus-visible {
   gap: 8px;
 }
 
-.view-extract-form input {
+.view-extract-form input,
+.view-extract-form select {
   width: 100%;
   padding: 8px 10px;
   border-radius: 8px;
@@ -1163,6 +1168,11 @@ textarea:focus-visible {
   background: var(--input-bg);
   color: var(--text);
   font-size: 0.85rem;
+}
+
+.view-extract-form select option {
+  background: var(--surface, #151e32);
+  color: var(--text, #f8fafc);
 }
 
 .view-extract-form-actions {
@@ -1219,10 +1229,18 @@ textarea:focus-visible {
   flex-shrink: 0;
 }
 
+.view-extract-item.is-entry {
+  border-left-color: var(--income, #22c55e);
+}
+
 .view-extract-val {
   font-size: 0.88rem;
   font-weight: 700;
   color: var(--expense, #ef4444);
+}
+
+.view-extract-val.is-entry {
+  color: var(--income, #22c55e);
 }
 
 .view-extract-actions {

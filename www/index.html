@@ -11,7 +11,7 @@
       document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=19" />
+  <link rel="stylesheet" href="styles.css?v=22" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
@@ -392,10 +392,16 @@
           <form id="view-extract-form" class="view-extract-form hidden">
             <input type="hidden" id="view-extract-edit-row" />
             <div class="view-extract-form-row">
+              <select id="view-extract-type" aria-label="Tipo do lançamento">
+                <option value="Saida">Saída (Compra)</option>
+                <option value="Entrada">Entrada (Abatimento)</option>
+              </select>
               <input type="date" id="view-extract-date" required />
-              <input type="text" id="view-extract-amount" inputmode="decimal" placeholder="Valor (R$)" required />
             </div>
-            <input type="text" id="view-extract-desc" placeholder="Descrição da compra (ex: Almoço)" required />
+            <div class="view-extract-form-row">
+              <input type="text" id="view-extract-amount" inputmode="decimal" placeholder="Valor (R$)" required />
+              <input type="text" id="view-extract-desc" placeholder="Descrição (ex: Almoço ou Pagamento parcial)" required />
+            </div>
             <div class="view-extract-form-actions">
               <button type="button" id="view-extract-cancel-btn" class="btn-ghost btn-sm">Cancelar</button>
               <button type="submit" id="view-extract-save-btn" class="btn-primary btn-sm">Salvar item</button>
@@ -414,7 +420,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=15"></script>
+  <script src="app.js?v=17"></script>
   <script src="ai.js?v=10"></script>
 </body>
 </html>
