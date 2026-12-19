@@ -719,6 +719,17 @@ async function deleteCardExtractItem(item) {
   );
 }
 
+function computeParentValOrigFromExtract(tx, previousItems, nextItems) {
+  const prevSum = previousItems.reduce((s, it) => s + it.amount, 0);
+  const nextSum = nextItems.reduce((s, it) => s + it.amount, 0);
+  const prevClamped = Math.max(0, Number(prevSum.toFixed(2)));
+  if (previousItems.length > 0 && Math.abs(tx.valOrig - prevClamped) < 0.01) {
+    return Math.max(0, Number(nextSum.toFixed(2)));
+  }
+  const legacyBase = Number((tx.valOrig - prevSum).toFixed(2));
+  return Math.max(0, Number((legacyBase + nextSum).toFixed(2)));
+}
+
 async function updateParentValOrig(parentTx, newValOrig) {
   const rounded = Math.max(0, Number(Number(newValOrig || 0).toFixed(2)));
   const nowBr = formatNowBr();
@@ -1692,7 +1703,8 @@ function renderViewExtract(tx) {
         setStatus('Removendo item do extrato...');
         try {
           await deleteCardExtractItem(item);
-          const newValOrig = Math.max(0, Number((tx.valOrig - item.amount).toFixed(2)));
+          const nextItems = childItems.filter((i) => i.rowIndex !== item.rowIndex);
+          const newValOrig = computeParentValOrigFromExtract(tx, childItems, nextItems);
           await updateParentValOrig(tx, newValOrig);
           await loadTransactions(true);
           const updatedTx = transactions.find((t) => t.uuid === tx.uuid || t.rowIndex === tx.rowIndex);
@@ -1819,18 +1831,21 @@ if (viewExtractForm) {
     viewExtractForm.classList.add('hidden');
     setStatus('Salvando item no extrato...');
     try {
-      let newValOrig = tx.valOrig;
+      const childList = (tx.uuid && cardItemsByParentUuid[tx.uuid]) || [];
+      let nextItems = childList;
       if (editRowVal) {
-        const childList = (tx.uuid && cardItemsByParentUuid[tx.uuid]) || [];
         const targetItem = childList.find((i) => String(i.rowIndex) === editRowVal);
         if (targetItem) {
           await updateCardExtractItem(targetItem, { date: brDate, desc, amount: signedAmount });
-          newValOrig = Math.max(0, Number((tx.valOrig + (signedAmount - targetItem.amount)).toFixed(2)));
+          nextItems = childList.map((i) =>
+            i.rowIndex === targetItem.rowIndex ? { ...i, date: brDate, desc, amount: signedAmount } : i
+          );
         }
       } else {
         await addCardExtractItem({ parentUuid: tx.uuid, date: brDate, desc, amount: signedAmount });
-        newValOrig = Math.max(0, Number((tx.valOrig + signedAmount).toFixed(2)));
+        nextItems = [...childList, { date: brDate, desc, amount: signedAmount }];
       }
+      const newValOrig = computeParentValOrigFromExtract(tx, childList, nextItems);
       await updateParentValOrig(tx, newValOrig);
       await loadTransactions(true);
       const updatedTx = transactions.find((t) => t.uuid === tx.uuid || t.rowIndex === tx.rowIndex);
