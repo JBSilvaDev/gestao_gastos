@@ -823,6 +823,19 @@ async function loadTransactions(skipReplication = false) {
       }
     }
     await loadCardExtractItems();
+    transactions.forEach((t) => {
+      if (t.type !== 'Despesa' || !t.uuid) return;
+      const children = cardItemsByParentUuid[t.uuid] || [];
+      const extractCredits = children
+        .filter((item) => item.amount < 0)
+        .reduce((sum, item) => sum + Math.abs(item.amount), 0);
+      if (extractCredits > 0) {
+        const baseRealized = isSettledStatus(t.status)
+          ? (t.valFinal > 0 ? t.valFinal : t.valOrig)
+          : (t.valFinal > 0 ? t.valFinal : 0);
+        t.realizedAmount = Number((baseRealized + extractCredits).toFixed(2));
+      }
+    });
     populatePeriods();
     populateCategories();
     populateCardItems();
