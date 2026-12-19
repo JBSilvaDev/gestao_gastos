@@ -138,6 +138,14 @@ function buildSpreadsheetContext() {
     ? activeTxs.filter((t) => getAnoMes(t) === currentPeriod)
     : activeTxs.slice(0, 100);
 
+  const getExtractSummary = (t) => {
+    if (!t?.uuid || typeof cardItemsByParentUuid !== 'object' || !cardItemsByParentUuid) return [];
+    const list = cardItemsByParentUuid[t.uuid];
+    return Array.isArray(list)
+      ? list.map((item) => ({ data: item.date, desc: item.desc, valor: item.amount }))
+      : [];
+  };
+
   const compactTxs = scopedTxs.map((t) => ({
     rowIndex: t.rowIndex,
     data: t.date,
@@ -148,6 +156,7 @@ function buildSpreadsheetContext() {
     valor: t.amount,
     status: t.status || 'Pendente',
     obs: t.obs || '',
+    itensExtrato: getExtractSummary(t),
     fixo: Boolean(t.gastoFixo),
     recorrente: Boolean(t.recorrencia),
     dataPagamento: t.dataPagamento || '',
@@ -165,6 +174,7 @@ function buildSpreadsheetContext() {
       valor: t.amount,
       status: t.status || 'Pendente',
       obs: t.obs || '',
+      itensExtrato: getExtractSummary(t),
     }));
 
   const dataAtual = typeof getLocalIsoDate === 'function'
@@ -203,10 +213,10 @@ Responda SEMPRE em JSON válido (sem markdown \`\`\`json) com a seguinte estrutu
   "reply": "Sua resposta em português, clara, natural e objetiva para o usuário.",
   "actions": [
     // Opcional: inclua apenas se o usuário pediu para inserir, alterar ou desativar algo.
-    // Para INSERIR:
-    // { "type": "insert", "data": { "date": "DD/MM/YYYY", "type": "Despesa" | "Receita", "category": "...", "desc": "...", "amount": 123.45, "status": "Pago" | "Pendente", "obs": "...", "gastoFixo": false, "recorrencia": false } }
-    // Para SOMAR gasto em cartão de crédito / despesa pendente existente (soma o valor e adiciona na observação):
-    // { "type": "add_to_existing", "rowIndex": 12, "addAmount": 45.50, "obsEntry": "Almoço" } (obsEntry apenas com o que foi gasto, sem repetir o valor)
+    // Para INSERIR (para cartão novo com 1 ou vários itens de extrato, use "items": [{ "date": "DD/MM/YYYY", "desc": "...", "amount": 45.50 }]):
+    // { "type": "insert", "data": { "date": "DD/MM/YYYY", "type": "Despesa" | "Receita", "category": "...", "desc": "...", "amount": 123.45, "status": "Pago" | "Pendente", "obs": "...", "gastoFixo": false, "recorrencia": false, "isCreditCard": false, "items": [] } }
+    // Para SOMAR gasto em cartão de crédito / despesa pendente existente (soma o valor no item pai e cria um item filho no extrato do cartão):
+    // { "type": "add_to_existing", "rowIndex": 12, "addAmount": 45.50, "obsEntry": "Almoço", "date": "DD/MM/YYYY" } (obsEntry apenas com o que foi gasto, sem repetir o valor)
     // Para ALTERAR:
     // { "type": "update", "rowIndex": 12, "data": { "date": "...", "type": "...", "category": "...", "desc": "...", "amount": 123.45, "status": "...", "obs": "...", "gastoFixo": false, "recorrencia": false } }
     // Para DESATIVAR:
@@ -218,9 +228,10 @@ REGRAS PARA GASTOS NO CARTÃO DE CRÉDITO:
 - Sempre que o usuário informar um gasto no cartão de crédito (ex: "passei no cartão", "comprei no crédito", "gastei no cartão"):
   1. Se o usuário NÃO informou em qual cartão foi o gasto, NÃO insira nem altere nada ("actions": []) e pergunte em "reply" em qual cartão foi feito o gasto.
   2. Se o usuário informou o cartão, procure em "despesasPendentes" (e "lancamentos") um lançamento pendente (não Pago) correspondente a esse cartão no período adequado.
-  3. Se já existir um lançamento não pago para esse cartão: use a ação "add_to_existing" com o "rowIndex" dele, "addAmount" com o valor do novo gasto e "obsEntry" descrevendo o que foi gasto. O sistema somará automaticamente ao valor atual e concatenará na observação.
-  4. Se NÃO existir lançamento não pago para esse cartão: use "insert" com "type": "Despesa", "status": "Pendente", "desc" com o nome do cartão, "category" adequada (ex: "Cartão de Crédito" ou similar existente), "amount" com o valor e "obs" descrevendo o que foi gasto (ex: "Almoço (R$ 45,50)").
-- A cada inserção ou soma no cartão, preencha obrigatoriamente a observação ("obsEntry" ou "obs") com o que foi gasto.
+  3. Se já existir um lançamento não pago para esse cartão: use a ação "add_to_existing" com o "rowIndex" dele, "addAmount" com o valor do novo gasto, "date" (DD/MM/YYYY) e "obsEntry" descrevendo o que foi gasto. Se o usuário colar um extrato com várias compras para um cartão existente, retorne uma ação "add_to_existing" para cada compra do extrato (todas apontando para o mesmo "rowIndex").
+  4. Se NÃO existir lançamento não pago para esse cartão: use "insert" com "type": "Despesa", "status": "Pendente", "isCreditCard": true, "desc" com o nome do cartão, "category" adequada (ex: "Cartão de Crédito" ou similar existente), "amount" com a soma total e "items" com a lista de compras [{ "date": "DD/MM/YYYY", "desc": "...", "amount": 45.50 }] (se for só 1 compra, pode usar "items" com 1 item ou "obs" descrevendo o gasto).
+- A cada inserção ou soma no cartão, preencha obrigatoriamente "items", "obsEntry" ou "obs" com o que foi gasto.
+- Se o usuário colar um extrato/fatura de cartão com várias linhas (data, estabelecimento, valor), extraia todos os itens e lance automaticamente no extrato do cartão correspondente (perguntando apenas se não souber qual é o cartão).
 
 Se o usuário apenas fizer uma pergunta, pedir uma explicação, tirar dúvidas ou solicitar sugestões/análises, retorne "actions": [] e formate o texto de "reply" em Markdown bem organizado (use títulos ###, negrito **...**, listas com - ou 1., e quebras de linha para facilitar a leitura).
 Entenda valores em reais (R$), se é entrada (Receita) ou saída (Despesa), escolha a categoria mais adequada dentre as existentes (ou crie uma coerente se não houver), preencha observações quando relevante, identifique se já foi pago ou está pendente, e se é gasto fixo ou recorrente.`;
@@ -366,10 +377,24 @@ async function executeAiActions(actions) {
   const createdBy = loggedEmail && loggedEmail !== 'Conectado' ? loggedEmail : '';
   const nowBr = typeof formatNowBr === 'function' ? formatNowBr() : new Date().toLocaleString('pt-BR');
 
-  // Executa updates, add_to_existing e deactivates antes de inserts para não deslocar rowIndex durante o lote
+  // Agrupa múltiplos add_to_existing do mesmo rowIndex para gravação em lote na Tabela e soma exata no pai
+  const addGroups = new Map();
+  const nonAddActions = [];
+  for (const action of actions) {
+    if (action.type === 'add_to_existing' && action.rowIndex) {
+      const key = Number(action.rowIndex);
+      if (!addGroups.has(key)) addGroups.set(key, []);
+      addGroups.get(key).push(action);
+    } else {
+      nonAddActions.push(action);
+    }
+  }
+
+  // Executa updates, add_to_existing (agrupados) e deactivates antes de inserts para não deslocar rowIndex durante o lote
   const orderedActions = [
-    ...actions.filter((a) => a.type === 'update' || a.type === 'add_to_existing' || a.type === 'deactivate'),
-    ...actions.filter((a) => a.type === 'insert'),
+    ...nonAddActions.filter((a) => a.type === 'update' || a.type === 'deactivate'),
+    ...[...addGroups.entries()].map(([rowIndex, items]) => ({ type: 'add_to_existing_batch', rowIndex, items })),
+    ...nonAddActions.filter((a) => a.type === 'insert'),
   ];
 
   let nextInsertRow = typeof sheetLastRow === 'number' && sheetLastRow >= 2
@@ -384,7 +409,17 @@ async function executeAiActions(actions) {
       const tipoSheet = (d.type || '').toLowerCase().startsWith('receit') || (d.type || '').toLowerCase().startsWith('entrad')
         ? 'Entrada'
         : 'Saída';
-      const amountNum = parseAiAmount(d.amount);
+      const parsedItems = Array.isArray(d.items)
+        ? d.items
+            .map((it) => ({
+              date: normalizeAiBrDate(it?.date || brDate),
+              desc: String(it?.desc || it?.obs || 'Gasto no cartão').trim(),
+              amount: parseAiAmount(it?.amount),
+            }))
+            .filter((it) => it.amount > 0)
+        : [];
+      const itemsSum = parsedItems.reduce((sum, it) => sum + it.amount, 0);
+      const amountNum = parsedItems.length > 0 ? Number(itemsSum.toFixed(2)) : parseAiAmount(d.amount);
       const status = d.status || 'Pendente';
       const isSettledStatus = ['pago', 'recebido'].includes(String(status).trim().toLowerCase());
       const dataPag = isSettledStatus ? brDate : '';
@@ -392,6 +427,14 @@ async function executeAiActions(actions) {
       const valFinal = isSettledStatus ? amountNum : '';
       const ciclo = d.ciclo || getCicloFromBrDate(brDate);
       const uuid = crypto.randomUUID ? crypto.randomUUID() : `ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const hasCardItems = Boolean(
+        tipoSheet === 'Saída' &&
+        typeof addCardExtractItem === 'function' &&
+        (parsedItems.length > 0 || ((d.isCreditCard || (typeof isCreditCardCategory === 'function' && isCreditCardCategory(d.category))) && String(d.obs || '').trim()))
+      );
+      const cardItemsToCreate = parsedItems.length > 0
+        ? parsedItems
+        : (hasCardItems ? [{ date: brDate, desc: String(d.obs).trim(), amount: amountNum }] : []);
 
       const row = [
         uuid,
@@ -405,7 +448,7 @@ async function executeAiActions(actions) {
         valFinal,
         0,
         status,
-        d.obs || '',
+        hasCardItems ? '' : (d.obs || ''),
         d.gastoFixo ? 'TRUE' : 'FALSE',
         dataPag,
         d.recorrencia ? 'TRUE' : 'FALSE',
@@ -447,6 +490,27 @@ async function executeAiActions(actions) {
         `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
         { method: 'PUT', body: JSON.stringify({ values: [row] }) }
       );
+      if (cardItemsToCreate.length > 0) {
+        if (typeof addCardExtractItemsBatch === 'function') {
+          await addCardExtractItemsBatch(
+            cardItemsToCreate.map((item) => ({
+              parentUuid: uuid,
+              date: item.date,
+              desc: item.desc,
+              amount: item.amount,
+            }))
+          );
+        } else {
+          for (const item of cardItemsToCreate) {
+            await addCardExtractItem({
+              parentUuid: uuid,
+              date: item.date,
+              desc: item.desc,
+              amount: item.amount,
+            });
+          }
+        }
+      }
       nextInsertRow = targetRow + 1;
       logs.push(`Inserido: ${d.desc || d.category || 'Lançamento IA'} (R$ ${amountNum.toFixed(2)})`);
     } else if (action.type === 'update' && action.rowIndex && action.data) {
@@ -483,39 +547,79 @@ async function executeAiActions(actions) {
         }
       );
       logs.push(`Atualizado linha ${existing.rowIndex}: ${d.desc ?? existing.desc}`);
-    } else if (action.type === 'add_to_existing' && action.rowIndex) {
+    } else if (action.type === 'add_to_existing_batch' && action.rowIndex) {
       const existing = transactions.find((t) => t.rowIndex === Number(action.rowIndex));
       if (!existing) continue;
       const isSettledStatus = ['pago', 'recebido'].includes(String(existing.status || '').trim().toLowerCase());
       if (isSettledStatus) continue;
 
-      const addVal = parseAiAmount(action.addAmount ?? action.amount);
-      if (addVal <= 0) continue;
+      const validItems = action.items
+        .map((it) => ({
+          addVal: parseAiAmount(it.addAmount ?? it.amount),
+          obsText: String(it.obsEntry || it.obs || 'Gasto no cartão').trim(),
+          itemDateBr: it.date ? normalizeAiBrDate(it.date) : normalizeAiBrDate(''),
+        }))
+        .filter((it) => it.addVal > 0);
+      if (validItems.length === 0) continue;
 
+      const totalAdd = Number(validItems.reduce((s, it) => s + it.addVal, 0).toFixed(2));
       const baseVal = existing.valOrig > 0 ? existing.valOrig : existing.amount;
-      const newAmount = Number((baseVal + addVal).toFixed(2));
-      const obsText = String(action.obsEntry || action.obs || 'Gasto no cartão').trim();
-      const formattedAmt = addVal.toFixed(2).replace('.', ',');
-      const obsEntryFallback = /R\$\s*\d/i.test(obsText) ? obsText : `${obsText} (R$ ${formattedAmt})`;
-      const newObs = typeof appendCardObs === 'function'
-        ? appendCardObs(existing.obs, obsText, addVal)
-        : (existing.obs ? `${existing.obs} | ${obsEntryFallback}` : obsEntryFallback);
+      const newAmount = Number((baseVal + totalAdd).toFixed(2));
 
-      await sheetsFetch(
-        `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            valueInputOption: 'USER_ENTERED',
-            data: [
-              { range: `${SHEET_NAME}!H${existing.rowIndex}`, values: [[newAmount]] },
-              { range: `${SHEET_NAME}!L${existing.rowIndex}`, values: [[newObs]] },
-              { range: `${SHEET_NAME}!R${existing.rowIndex}`, values: [[nowBr]] },
-            ],
-          }),
+      if (existing.uuid && typeof addCardExtractItemsBatch === 'function') {
+        await addCardExtractItemsBatch(
+          validItems.map((it) => ({
+            parentUuid: existing.uuid,
+            date: it.itemDateBr,
+            desc: it.obsText,
+            amount: it.addVal,
+          }))
+        );
+        await sheetsFetch(
+          `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              valueInputOption: 'USER_ENTERED',
+              data: [
+                { range: `${SHEET_NAME}!H${existing.rowIndex}`, values: [[newAmount]] },
+                { range: `${SHEET_NAME}!R${existing.rowIndex}`, values: [[nowBr]] },
+              ],
+            }),
+          }
+        );
+      } else {
+        let newObs = existing.obs || '';
+        for (const it of validItems) {
+          const formattedAmt = it.addVal.toFixed(2).replace('.', ',');
+          const obsEntryFallback = /R\$\s*\d/i.test(it.obsText) ? it.obsText : `${it.obsText} (R$ ${formattedAmt})`;
+          newObs = typeof appendCardObs === 'function'
+            ? appendCardObs(newObs, it.obsText, it.addVal)
+            : (newObs ? `${newObs} | ${obsEntryFallback}` : obsEntryFallback);
         }
+
+        await sheetsFetch(
+          `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              valueInputOption: 'USER_ENTERED',
+              data: [
+                { range: `${SHEET_NAME}!H${existing.rowIndex}`, values: [[newAmount]] },
+                { range: `${SHEET_NAME}!L${existing.rowIndex}`, values: [[newObs]] },
+                { range: `${SHEET_NAME}!R${existing.rowIndex}`, values: [[nowBr]] },
+              ],
+            }),
+          }
+        );
+      }
+      existing.valOrig = newAmount;
+      existing.amount = newAmount;
+      logs.push(
+        validItems.length === 1
+          ? `Somado R$ ${totalAdd.toFixed(2)} em "${existing.desc}" (Total: R$ ${newAmount.toFixed(2)})`
+          : `Adicionados ${validItems.length} itens em "${existing.desc}" (+ R$ ${totalAdd.toFixed(2)} | Total: R$ ${newAmount.toFixed(2)})`
       );
-      logs.push(`Somado R$ ${addVal.toFixed(2)} em "${existing.desc}" (Total: R$ ${newAmount.toFixed(2)})`);
     } else if (action.type === 'deactivate' && action.rowIndex) {
       const rowIdx = Number(action.rowIndex);
       const existing = transactions.find((t) => t.rowIndex === rowIdx);

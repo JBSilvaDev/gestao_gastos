@@ -82,6 +82,21 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
 | **A** | `Email` | String | E-mail do usuário logado no app. |
 | **B** | `API_Key` | String | Chave de API da Google AI Studio individual do usuário. |
 
+### 3.3. Aba `Extrato_Cartao` (Itens Filhos do Cartão de Crédito)
+Criada automaticamente pelo app (`ensureCardExtractSheet`) na primeira gravação caso ainda não exista. Armazena as compras individuais vinculadas ao `UUID` da fatura pai em `Base_Dados` (colunas A a I):
+
+| Coluna | Campo | Tipo | Descrição |
+| :---: | :--- | :---: | :--- |
+| **A** | `UUID` | String | Identificador único do item filho. |
+| **B** | `Parent_UUID` | String | `UUID` do lançamento pai na aba `Base_Dados`. |
+| **C** | `Data` | String | Data da compra (`DD/MM/YYYY`). |
+| **D** | `Descrição` | String | Descrição da compra no cartão. |
+| **E** | `Valor` | Number | Valor individual da compra. |
+| **F** | `Ativo` | Boolean | `TRUE` (ativo) ou `FALSE` (exclusão lógica). |
+| **G** | `Created_At` | String | Data/hora de criação. |
+| **H** | `Updated_At` | String | Data/hora da última atualização. |
+| **I** | `Created_By` | String | E-mail do usuário responsável. |
+
 ---
 
 ## 4. Regras de Negócio & Lógicas Internas
@@ -101,7 +116,7 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
   - **Entrada de Áudio:** Suporte a captura de voz via microfone (`MediaRecorder`) para envio de áudio e comandos por voz.
 - **Execução de Ações Estruturadas (`executeAiActions`):**
   - `insert`: adiciona novos lançamentos na planilha respeitando a inserção via `insertDimension`.
-  - `add_to_existing`: soma `addAmount` ao `Valor_Original` (Coluna H) de uma despesa pendente existente (ex: fatura de cartão de crédito ainda não paga) e concatena a nova entrada em `Observação` (Coluna L) via `appendCardObs`, atualizando `Updated_At` (Coluna R). Caso o usuário não informe o cartão, o prompt instrui o modelo a perguntar antes de agir.
+  - `add_to_existing`: soma `addAmount` ao `Valor_Original` (Coluna H) de uma fatura/despesa pendente existente e registra um item filho na aba `Extrato_Cartao` via `addCardExtractItem` (mantendo `Observação` do pai limpa). Caso o usuário não informe o cartão, o prompt instrui o modelo a perguntar antes de agir.
   - `update`: atualiza colunas de lançamentos existentes com base no `rowIndex`.
   - `deactivate`: realiza exclusão lógica alterando `Ativo` para `FALSE`.
 - **Contexto de Pendências (`buildSpreadsheetContext`):** Inclui `despesasPendentes` com todas as despesas ativas não quitadas para identificação precisa de cartões em aberto independentemente do período selecionado.
@@ -120,11 +135,11 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
 - A linha de origem tem a coluna `Recorrencia` atualizada para `FALSE` para evitar duplicações.
 
 ### 💳 Quitação, Reversão, Exclusão e Acúmulo em Cartão (`informPayment`, `revertPayment`, `deleteTransaction`, `saveTransaction`)
-- **Gastos no Cartão de Crédito (Inserção Manual):** Ao marcar **Gasto no Cartão de Crédito** no formulário de despesa (`www/index.html` / `www/app.js`), `populateCardItems` lista apenas os itens pendentes (não pagos) do mesmo mês da data informada (`AnoMes`) cuja categoria corresponda a cartão de crédito (`isCreditCardCategory`), além da opção `+ Novo cartão / item...`, com observação obrigatória do que foi gasto. Ao selecionar um item pendente existente, o valor informado é somado ao `Valor_Original` (Coluna H) e a descrição do gasto é anexada à `Observação` (Coluna L) via `appendCardObs`.
+- **Gastos no Cartão de Crédito (Pai + Extrato de Itens Filhos):** Ao marcar **Gasto no Cartão de Crédito** no formulário de despesa (`www/index.html` / `www/app.js`), `populateCardItems` lista apenas os itens pendentes (não pagos) do mesmo mês da data informada (`AnoMes`) cuja categoria corresponda a cartão de crédito (`isCreditCardCategory`), além da opção `+ Novo cartão / item...`. Ao salvar, o valor é somado ao `Valor_Original` (Coluna H) do item pai na `Base_Dados` e o detalhe da compra é gravado como um registro filho na aba `Extrato_Cartao` (vinculado por `Parent_UUID`), sem poluir a coluna `Observação`.
 - **Quitação e Pagamento Parcial:** Atualiza as colunas `Valor_Final` (Coluna I), `Status` (Coluna K), `Data_Pagamento` (Coluna N) e `Updated_At` (Coluna R) via `batchUpdate`. Para despesas (`Saída`), `Valor_Final` acumula o total já pago; se a diferença (`Valor_Original - Valor_Final`) for maior que zero, o `Status` permanece `Pendente`, o app exibe o saldo devedor restante na lista de pendentes e adiciona automaticamente `Parcial (MM/YY) R$ 0,00` na `Observação` (Coluna L). O item só muda para `Pago` quando a diferença é zerada (`<= 0`).
 - **Cálculo de Saldo Realizado (`renderSummary`, `renderCharts`):** O saldo da tela inicial e os gráficos consideram exclusivamente `realizedAmount` (receitas com status `Recebido` e despesas já pagas, incluindo o valor efetivamente pago em pagamentos parciais), de modo que pendências não pagas não alteram o saldo.
 - **Reversão:** Limpa `Valor_Final` e `Data_Pagamento`, retornando o `Status` para `Pendente`.
-- **Visualização de Detalhes (`viewTransaction` / `#view-modal`):** Exibe modal somente leitura com nome, valor (destacando valor original e já pago em caso de pagamento parcial) e observações separadas por `|` renderizadas em lista estilizada com sanitização `escapeHtml` e destaque visual para registros `Parcial (...)`.
+- **Visualização de Detalhes e Extrato (`viewTransaction` / `#view-modal`):** Exibe modal com nome, valor (destacando valor original e já pago em caso de pagamento parcial), seção **Extrato do Cartão** (com opção de adicionar, editar e excluir itens filhos recalculando o `Valor_Original` do pai via `updateParentValOrig`) e observações separadas por `|` renderizadas em lista numerada.
 - **Exclusão Lógica e Modal Assíncrono:** Exibe modal personalizado de confirmação (`askDeleteConfirmation`) baseado em `Promise`. Ao confirmar, atualiza a coluna `Ativo` (Coluna P) para `FALSE` e grava `Updated_At` (Coluna R). O app ignora qualquer linha com `Ativo = FALSE` na leitura.
 
 ### 📱 Ajustes de Layout e Safe Area Insets

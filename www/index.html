@@ -11,7 +11,7 @@
       document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=18" />
+  <link rel="stylesheet" href="styles.css?v=19" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
@@ -384,6 +384,25 @@
           <span class="view-label">Valor</span>
           <strong id="view-modal-amount" class="view-value"></strong>
         </div>
+        <div id="view-extract-section" class="view-field hidden">
+          <div class="view-extract-header">
+            <span id="view-extract-label" class="view-label">Extrato do Cartão</span>
+            <button type="button" id="view-extract-add-btn" class="btn-ghost btn-sm">+ Novo item</button>
+          </div>
+          <form id="view-extract-form" class="view-extract-form hidden">
+            <input type="hidden" id="view-extract-edit-row" />
+            <div class="view-extract-form-row">
+              <input type="date" id="view-extract-date" required />
+              <input type="text" id="view-extract-amount" inputmode="decimal" placeholder="Valor (R$)" required />
+            </div>
+            <input type="text" id="view-extract-desc" placeholder="Descrição da compra (ex: Almoço)" required />
+            <div class="view-extract-form-actions">
+              <button type="button" id="view-extract-cancel-btn" class="btn-ghost btn-sm">Cancelar</button>
+              <button type="submit" id="view-extract-save-btn" class="btn-primary btn-sm">Salvar item</button>
+            </div>
+          </form>
+          <div id="view-extract-list" class="view-obs-container"></div>
+        </div>
         <div class="view-field">
           <span id="view-modal-obs-label" class="view-label">Observações</span>
           <div id="view-modal-obs" class="view-obs-container"></div>
@@ -395,7 +414,7 @@
     </div>
   </div>
 
-  <script src="app.js?v=13"></script>
-  <script src="ai.js?v=7"></script>
+  <script src="app.js?v=15"></script>
+  <script src="ai.js?v=10"></script>
 </body>
 </html>

@@ -20,7 +20,7 @@
 ### 📝 Controle de Lançamentos
 - **Organização por Status:** Divisão clara entre transações **Pendentes** e **Pagos / Recebidos**, com seções recolhíveis para simplificar a visualização.
 - **Categorização Personalizada:** Seleção de categorias frequentes dos últimos meses ou criação instantânea de novas categorias.
-- **Controle Acumulado de Cartão de Crédito:** Ao registrar um gasto no cartão de crédito, escolha um cartão pendente já existente na planilha para somar o novo valor ao débito atual (ou crie um novo cartão), mantendo na observação o histórico detalhado do que foi gasto.
+- **Controle Acumulado e Extrato de Cartão de Crédito:** Ao registrar um gasto no cartão de crédito (pelo formulário ou pela IA), você pode vincular a uma fatura pendente ou criar um novo cartão. Cada compra é salva como um **item filho** no extrato do cartão (com data, descrição e valor), mantendo o total do cartão atualizado automaticamente e deixando as observações limpas. Ao clicar no card do cartão, é possível visualizar o extrato completo e adicionar, editar ou excluir compras individuais.
 - **Gastos Fixos e Recorrência Automática:**
   - Marque lançamentos como **Gastos Fixos** para preservar o valor previsto ao quitar.
   - Ative a **Recorrência Mensal** para que o sistema replique automaticamente os lançamentos frequentes no início de cada novo mês.

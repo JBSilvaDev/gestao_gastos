@@ -3,6 +3,8 @@ const GOOGLE_SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.
 const SPREADSHEET_ID = '15W20bARXrzi-pmdkGk5TTFyZbceGfHdBZibFfptjh8w';
 const SHEET_NAME = 'Base_Dados';
 const SHEET_GID = 1001;
+const CARD_EXTRACT_SHEET = 'Extrato_Cartao';
+const CARD_EXTRACT_HEADERS = ['UUID', 'Parent_UUID', 'Data', 'Descrição', 'Valor', 'Ativo', 'Created_At', 'Updated_At', 'Created_By'];
 
 const STORAGE_TOKEN_KEY = 'gg_access_token';
 const STORAGE_EXPIRES_KEY = 'gg_token_expires_at';
@@ -17,6 +19,12 @@ let tokenClient = null;
 let accessToken = null;
 let tokenRenewalPromise = null;
 let transactions = [];
+let cardExtractItems = [];
+let cardItemsByParentUuid = {};
+let cardExtractSheetEnsured = false;
+let cardExtractSheetName = CARD_EXTRACT_SHEET;
+let cardExtractSheetGid = null;
+let cardExtractLastRow = 1;
 let sheetLastRow = 1;
 let hideValues = true;
 const getCurrentAnoMes = () => {
@@ -542,6 +550,195 @@ async function replicateRecurringTransactions(allTransactions) {
   return true;
 }
 
+async function ensureCardExtractSheet() {
+  if (cardExtractSheetEnsured && cardExtractSheetGid !== null) return;
+  const meta = await sheetsFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}?fields=sheets.properties(sheetId,title)`
+  );
+  const existingSheet = (meta.sheets || []).find(
+    (s) => String(s.properties?.title || '').trim().toLowerCase() === CARD_EXTRACT_SHEET.toLowerCase()
+  );
+  if (existingSheet?.properties) {
+    cardExtractSheetName = existingSheet.properties.title;
+    cardExtractSheetGid = existingSheet.properties.sheetId;
+  } else {
+    const created = await sheetsFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          requests: [{ addSheet: { properties: { title: CARD_EXTRACT_SHEET } } }],
+        }),
+      }
+    );
+    cardExtractSheetName = CARD_EXTRACT_SHEET;
+    cardExtractSheetGid = created?.replies?.[0]?.addSheet?.properties?.sheetId ?? null;
+    const headerRange = encodeURIComponent(`${cardExtractSheetName}!A1:I1`);
+    await sheetsFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${headerRange}?valueInputOption=USER_ENTERED`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({ values: [CARD_EXTRACT_HEADERS] }),
+      }
+    );
+  }
+  cardExtractSheetEnsured = true;
+}
+
+async function loadCardExtractItems() {
+  cardExtractItems = [];
+  cardItemsByParentUuid = {};
+  cardExtractLastRow = 1;
+  try {
+    await ensureCardExtractSheet();
+    const range = encodeURIComponent(`${cardExtractSheetName}!A1:I`);
+    const data = await sheetsFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`
+    );
+    const rows = data.values || [];
+    cardExtractLastRow = Math.max(rows.length, 1);
+    for (let idx = 1; idx < rows.length; idx++) {
+      const row = rows[idx];
+      if (!row || row.length < 5) continue;
+      const ativo = String(row[5] ?? 'TRUE').trim().toUpperCase() !== 'FALSE';
+      if (!ativo) continue;
+      const uuid = String(row[0] || '').trim();
+      const parentUuid = String(row[1] || '').trim();
+      const date = String(row[2] || '').trim();
+      const desc = String(row[3] || '').trim();
+      const amount = parseBRL(row[4]);
+      const createdAt = String(row[6] || '').trim();
+      const updatedAt = String(row[7] || '').trim();
+      const createdBy = String(row[8] || '').trim();
+      if (!parentUuid || (!desc && amount === 0)) continue;
+      const item = {
+        rowIndex: idx + 1,
+        uuid,
+        parentUuid,
+        date,
+        desc,
+        amount,
+        createdAt,
+        updatedAt,
+        createdBy,
+      };
+      cardExtractItems.push(item);
+      if (!cardItemsByParentUuid[parentUuid]) cardItemsByParentUuid[parentUuid] = [];
+      cardItemsByParentUuid[parentUuid].push(item);
+    }
+  } catch (_) {
+    // Aba Extrato_Cartao ainda não criada ou inacessível
+  }
+}
+
+async function addCardExtractItemsBatch(items) {
+  if (!Array.isArray(items) || items.length === 0) return;
+  await ensureCardExtractSheet();
+  const nowBr = formatNowBr();
+  const loggedEmail = localStorage.getItem(STORAGE_EMAIL_KEY) || '';
+  const createdBy = loggedEmail && loggedEmail !== 'Conectado' ? loggedEmail : '';
+
+  const rows = items.map((it) => {
+    const uuid = crypto.randomUUID ? crypto.randomUUID() : `card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    return [uuid, it.parentUuid, it.date, it.desc, it.amount, 'TRUE', nowBr, nowBr, createdBy];
+  });
+
+  const hasDataRows = cardExtractLastRow >= 2;
+  const targetRow = hasDataRows ? cardExtractLastRow : 2;
+
+  if (hasDataRows && cardExtractSheetGid !== null) {
+    await sheetsFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          requests: [
+            {
+              insertDimension: {
+                range: {
+                  sheetId: cardExtractSheetGid,
+                  dimension: 'ROWS',
+                  startIndex: targetRow - 1,
+                  endIndex: targetRow - 1 + rows.length,
+                },
+                inheritFromBefore: true,
+              },
+            },
+          ],
+        }),
+      }
+    );
+  }
+
+  const endRow = targetRow + rows.length - 1;
+  const range = encodeURIComponent(`${cardExtractSheetName}!A${targetRow}:I${endRow}`);
+  await sheetsFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
+    { method: 'PUT', body: JSON.stringify({ values: rows }) }
+  );
+  cardExtractLastRow = endRow + 1;
+}
+
+async function addCardExtractItem({ parentUuid, date, desc, amount }) {
+  return addCardExtractItemsBatch([{ parentUuid, date, desc, amount }]);
+}
+
+async function updateCardExtractItem(item, { date, desc, amount }) {
+  await ensureCardExtractSheet();
+  const nowBr = formatNowBr();
+  await sheetsFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        valueInputOption: 'USER_ENTERED',
+        data: [
+          { range: `${cardExtractSheetName}!C${item.rowIndex}:E${item.rowIndex}`, values: [[date, desc, amount]] },
+          { range: `${cardExtractSheetName}!H${item.rowIndex}`, values: [[nowBr]] },
+        ],
+      }),
+    }
+  );
+}
+
+async function deleteCardExtractItem(item) {
+  await ensureCardExtractSheet();
+  const nowBr = formatNowBr();
+  await sheetsFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        valueInputOption: 'USER_ENTERED',
+        data: [
+          { range: `${cardExtractSheetName}!F${item.rowIndex}`, values: [['FALSE']] },
+          { range: `${cardExtractSheetName}!H${item.rowIndex}`, values: [[nowBr]] },
+        ],
+      }),
+    }
+  );
+}
+
+async function updateParentValOrig(parentTx, newValOrig) {
+  const rounded = Math.max(0, Number(Number(newValOrig || 0).toFixed(2)));
+  const nowBr = formatNowBr();
+  const data = [
+    { range: `${SHEET_NAME}!H${parentTx.rowIndex}`, values: [[rounded]] },
+    { range: `${SHEET_NAME}!R${parentTx.rowIndex}`, values: [[nowBr]] },
+  ];
+  if (parentTx.type === 'Despesa' && parentTx.valFinal > 0) {
+    const nextStatus = rounded <= parentTx.valFinal ? 'Pago' : 'Pendente';
+    data.push({ range: `${SHEET_NAME}!K${parentTx.rowIndex}`, values: [[nextStatus]] });
+  }
+  await sheetsFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data }),
+    }
+  );
+}
+
 async function loadTransactions(skipReplication = false) {
   setStatus('Carregando lançamentos...');
   try {
@@ -625,6 +822,7 @@ async function loadTransactions(skipReplication = false) {
         return loadTransactions(true);
       }
     }
+    await loadCardExtractItems();
     populatePeriods();
     populateCategories();
     populateCardItems();
@@ -837,12 +1035,13 @@ function renderList() {
 
     items.forEach((tx) => {
       const isPartial = !isSettled(tx) && tx.type === 'Despesa' && tx.valFinal > 0;
+      const childCount = (tx.uuid && cardItemsByParentUuid[tx.uuid]) ? cardItemsByParentUuid[tx.uuid].length : 0;
       const li = document.createElement('li');
       li.className = 'tx-item';
       li.innerHTML = `
       <div class="tx-info">
         <strong>${escapeHtml(tx.desc)}</strong>
-        <small>${escapeHtml(tx.date)} • ${escapeHtml(tx.category)} • ${escapeHtml(tx.type)}${tx.dataPagamento ? ` • Pago em ${escapeHtml(tx.dataPagamento)}` : ''}${isPartial ? ` • Pago parcial: ${formatBRL(tx.valFinal)} de ${formatBRL(tx.valOrig)}` : ''}</small>
+        <small>${escapeHtml(tx.date)} • ${escapeHtml(tx.category)} • ${escapeHtml(tx.type)}${childCount ? ` • ${childCount} ${childCount === 1 ? 'item' : 'itens'} no extrato` : ''}${tx.dataPagamento ? ` • Pago em ${escapeHtml(tx.dataPagamento)}` : ''}${isPartial ? ` • Pago parcial: ${formatBRL(tx.valFinal)} de ${formatBRL(tx.valOrig)}` : ''}</small>
       </div>
       <div class="tx-right">
         <span class="tx-amount ${tx.type === 'Receita' ? 'income' : 'expense'}">
@@ -930,13 +1129,18 @@ function updateCardPreview() {
   const addStr = (addVal > 0 ? addVal : 0).toFixed(2).replace('.', ',');
   const newTotalStr = newTotal.toFixed(2).replace('.', ',');
 
+  const childItems = (targetTx.uuid && cardItemsByParentUuid[targetTx.uuid]) || [];
+  const previewDetail = childItems.length
+    ? `<div class="card-preview-obs">Extrato: ${childItems.length} ${childItems.length === 1 ? 'item lançado' : 'itens lançados'}</div>`
+    : (targetTx.obs ? `<div class="card-preview-obs">Obs atual: ${escapeHtml(targetTx.obs)}</div>` : '');
+
   txCardPreview.innerHTML =
     `<div class="card-preview-grid">` +
     `<div class="card-preview-item"><small>Atual</small><strong>R$ ${currentStr}</strong></div>` +
     `<div class="card-preview-item"><small>+ Gasto</small><strong>R$ ${addStr}</strong></div>` +
     `<div class="card-preview-item highlight"><small>Novo total</small><strong>R$ ${newTotalStr}</strong></div>` +
     `</div>` +
-    (targetTx.obs ? `<div class="card-preview-obs">Obs atual: ${escapeHtml(targetTx.obs)}</div>` : '');
+    previewDetail;
   txCardPreview.classList.remove('hidden');
 }
 
@@ -1083,10 +1287,16 @@ async function saveTransaction(e) {
 
     const baseVal = targetTx.valOrig > 0 ? targetTx.valOrig : targetTx.amount;
     const newAmount = Number((baseVal + amountVal).toFixed(2));
-    const newObs = appendCardObs(targetTx.obs, obsRaw, amountVal);
+    const itemDateBr = toBrDate(txDate.value) || toBrDate(getLocalIsoDate());
 
-    setStatus('Atualizando débito do cartão...');
+    setStatus('Registrando item no extrato do cartão...');
     try {
+      await addCardExtractItem({
+        parentUuid: targetTx.uuid,
+        date: itemDateBr,
+        desc: obsRaw,
+        amount: amountVal,
+      });
       await sheetsFetch(
         `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
         {
@@ -1095,7 +1305,6 @@ async function saveTransaction(e) {
             valueInputOption: 'USER_ENTERED',
             data: [
               { range: `${SHEET_NAME}!H${targetTx.rowIndex}`, values: [[newAmount]] },
-              { range: `${SHEET_NAME}!L${targetTx.rowIndex}`, values: [[newObs]] },
               { range: `${SHEET_NAME}!R${targetTx.rowIndex}`, values: [[nowBr]] },
             ],
           }),
@@ -1151,7 +1360,7 @@ async function saveTransaction(e) {
       finalObs = datedObs || prevObs;
     }
   } else {
-    finalObs = isCardMode ? appendCardObs('', obsRaw, amountVal) : datedObs;
+    finalObs = isCardMode ? '' : datedObs;
   }
 
   const gastoFixo = txFixed.checked ? 'TRUE' : 'FALSE';
@@ -1221,6 +1430,15 @@ async function saveTransaction(e) {
         `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
         { method: 'PUT', body: JSON.stringify({ values }) }
       );
+
+      if (isCardMode) {
+        await addCardExtractItem({
+          parentUuid: uuid,
+          date: brDate,
+          desc: obsRaw,
+          amount: amountVal,
+        });
+      }
     }
     resetForm();
     switchTab('transactions');
@@ -1387,12 +1605,103 @@ async function revertPayment(tx) {
   }
 }
 
+let activeViewTx = null;
+
+function renderViewExtract(tx) {
+  const section = document.getElementById('view-extract-section');
+  const labelEl = document.getElementById('view-extract-label');
+  const listEl = document.getElementById('view-extract-list');
+  const addBtn = document.getElementById('view-extract-add-btn');
+  const formEl = document.getElementById('view-extract-form');
+  if (!section || !labelEl || !listEl) return;
+
+  const childItems = (tx.uuid && cardItemsByParentUuid[tx.uuid]) ? cardItemsByParentUuid[tx.uuid] : [];
+  const showExtract = isCreditCardCategory(tx.category) || childItems.length > 0;
+  section.classList.toggle('hidden', !showExtract);
+  if (!showExtract) return;
+
+  labelEl.textContent = childItems.length ? `Extrato do Cartão (${childItems.length})` : 'Extrato do Cartão';
+  const canEdit = !isSettledStatus(tx.status);
+  if (addBtn) addBtn.classList.toggle('hidden', !canEdit);
+  if (formEl && !canEdit) formEl.classList.add('hidden');
+
+  if (childItems.length === 0) {
+    listEl.innerHTML = '<p class="view-obs-empty">Nenhum item no extrato ainda.</p>';
+    return;
+  }
+
+  const ul = document.createElement('ul');
+  ul.className = 'view-extract-list';
+
+  childItems.forEach((item) => {
+    const li = document.createElement('li');
+    li.className = 'view-extract-item';
+    li.innerHTML = `
+      <div class="view-extract-info">
+        <strong>${escapeHtml(item.desc)}</strong>
+        <small>${escapeHtml(item.date || '-')}</small>
+      </div>
+      <div class="view-extract-right">
+        <span class="view-extract-val">${escapeHtml(formatBRL(item.amount))}</span>
+        ${canEdit ? `
+          <div class="view-extract-actions">
+            <button type="button" class="btn-ghost btn-sm" data-extract-action="edit">Editar</button>
+            <button type="button" class="btn-ghost btn-sm" data-extract-action="delete">Excluir</button>
+          </div>
+        ` : ''}
+      </div>
+    `;
+
+    if (canEdit) {
+      li.querySelector('[data-extract-action="edit"]')?.addEventListener('click', () => {
+        const editRowInput = document.getElementById('view-extract-edit-row');
+        const dateInput = document.getElementById('view-extract-date');
+        const amountInput = document.getElementById('view-extract-amount');
+        const descInput = document.getElementById('view-extract-desc');
+        if (!formEl || !editRowInput || !dateInput || !amountInput || !descInput) return;
+        editRowInput.value = String(item.rowIndex);
+        dateInput.value = toInputDate(item.date) || getLocalIsoDate();
+        amountInput.value = item.amount ? item.amount.toFixed(2).replace('.', ',') : '';
+        descInput.value = item.desc || '';
+        formEl.classList.remove('hidden');
+        descInput.focus();
+      });
+
+      li.querySelector('[data-extract-action="delete"]')?.addEventListener('click', async () => {
+        const confirmed = await askDeleteConfirmation();
+        if (!confirmed) return;
+        setStatus('Removendo item do extrato...');
+        try {
+          await deleteCardExtractItem(item);
+          const newValOrig = Math.max(0, Number((tx.valOrig - item.amount).toFixed(2)));
+          await updateParentValOrig(tx, newValOrig);
+          await loadTransactions(true);
+          const updatedTx = transactions.find((t) => t.uuid === tx.uuid || t.rowIndex === tx.rowIndex);
+          if (updatedTx) viewTransaction(updatedTx);
+          setStatus('');
+        } catch (err) {
+          setStatus(`Erro ao excluir item: ${err.message}`);
+        }
+      });
+    }
+
+    ul.appendChild(li);
+  });
+
+  listEl.innerHTML = '';
+  listEl.appendChild(ul);
+}
+
 function viewTransaction(tx) {
   const modal = document.getElementById('view-modal');
   const nameEl = document.getElementById('view-modal-name');
   const amountEl = document.getElementById('view-modal-amount');
   const obsContainer = document.getElementById('view-modal-obs');
   if (!modal || !nameEl || !amountEl || !obsContainer) return;
+
+  activeViewTx = tx;
+  const extractFormEl = document.getElementById('view-extract-form');
+  if (extractFormEl) extractFormEl.classList.add('hidden');
 
   nameEl.textContent = tx.desc || tx.category || '-';
 
@@ -1403,6 +1712,8 @@ function viewTransaction(tx) {
   amountEl.innerHTML = isPartial
     ? `${escapeHtml(mainAmountText)}<small class="view-subvalue">Original: ${escapeHtml(formatBRL(tx.valOrig))} • Pago: ${escapeHtml(formatBRL(tx.valFinal))}</small>`
     : escapeHtml(mainAmountText);
+
+  renderViewExtract(tx);
 
   const obsLabelEl = document.getElementById('view-modal-obs-label');
   const obsItems = String(tx.obs || '')
@@ -1438,10 +1749,76 @@ function viewTransaction(tx) {
 const viewModalEl = document.getElementById('view-modal');
 const viewCloseBtn = document.getElementById('view-close-btn');
 if (viewModalEl && viewCloseBtn) {
-  const closeViewModal = () => viewModalEl.classList.add('hidden');
+  const closeViewModal = () => {
+    activeViewTx = null;
+    viewModalEl.classList.add('hidden');
+  };
   viewCloseBtn.addEventListener('click', closeViewModal);
   viewModalEl.addEventListener('click', (e) => {
     if (e.target === viewModalEl) closeViewModal();
+  });
+}
+
+const viewExtractAddBtn = document.getElementById('view-extract-add-btn');
+const viewExtractForm = document.getElementById('view-extract-form');
+const viewExtractCancelBtn = document.getElementById('view-extract-cancel-btn');
+
+if (viewExtractAddBtn && viewExtractForm) {
+  viewExtractAddBtn.addEventListener('click', () => {
+    document.getElementById('view-extract-edit-row').value = '';
+    document.getElementById('view-extract-date').value = getLocalIsoDate();
+    document.getElementById('view-extract-amount').value = '';
+    document.getElementById('view-extract-desc').value = '';
+    viewExtractForm.classList.remove('hidden');
+    document.getElementById('view-extract-desc').focus();
+  });
+}
+
+if (viewExtractCancelBtn && viewExtractForm) {
+  viewExtractCancelBtn.addEventListener('click', () => {
+    viewExtractForm.classList.add('hidden');
+  });
+}
+
+if (viewExtractForm) {
+  viewExtractForm.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!activeViewTx) return;
+    const tx = activeViewTx;
+    const editRowVal = document.getElementById('view-extract-edit-row').value;
+    const isoDate = document.getElementById('view-extract-date').value;
+    const desc = document.getElementById('view-extract-desc').value.trim();
+    const amount = parseBRL(document.getElementById('view-extract-amount').value);
+
+    if (!isoDate || !desc || !Number.isFinite(amount) || amount <= 0) {
+      setStatus('Preencha data, descrição e valor maior que zero.');
+      return;
+    }
+
+    const brDate = toBrDate(isoDate);
+    viewExtractForm.classList.add('hidden');
+    setStatus('Salvando item no extrato...');
+    try {
+      let newValOrig = tx.valOrig;
+      if (editRowVal) {
+        const childList = (tx.uuid && cardItemsByParentUuid[tx.uuid]) || [];
+        const targetItem = childList.find((i) => String(i.rowIndex) === editRowVal);
+        if (targetItem) {
+          await updateCardExtractItem(targetItem, { date: brDate, desc, amount });
+          newValOrig = Math.max(0, Number((tx.valOrig + (amount - targetItem.amount)).toFixed(2)));
+        }
+      } else {
+        await addCardExtractItem({ parentUuid: tx.uuid, date: brDate, desc, amount });
+        newValOrig = Number((tx.valOrig + amount).toFixed(2));
+      }
+      await updateParentValOrig(tx, newValOrig);
+      await loadTransactions(true);
+      const updatedTx = transactions.find((t) => t.uuid === tx.uuid || t.rowIndex === tx.rowIndex);
+      if (updatedTx) viewTransaction(updatedTx);
+      setStatus('');
+    } catch (err) {
+      setStatus(`Erro ao salvar item: ${err.message}`);
+    }
   });
 }
 
