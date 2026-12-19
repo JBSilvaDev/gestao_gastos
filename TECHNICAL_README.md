@@ -105,6 +105,7 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
   - `update`: atualiza colunas de lançamentos existentes com base no `rowIndex`.
   - `deactivate`: realiza exclusão lógica alterando `Ativo` para `FALSE`.
 - **Contexto de Pendências (`buildSpreadsheetContext`):** Inclui `despesasPendentes` com todas as despesas ativas não quitadas para identificação precisa de cartões em aberto independentemente do período selecionado.
+- **Persistência de Chat e Janela de Contexto (`www/ai.js`):** As mensagens exibidas no chat ficam persistidas no `localStorage` do dispositivo (chave `gg_ai_chat_v1_<email>`), enquanto o histórico enviado ao Gemini é limitado às 5 últimas mensagens (`AI_CONTEXT_HISTORY_LIMIT = 5`) para economizar tokens.
 - **Mapeamento de Índices Absolutos:** Mapeamento rigoroso do `rowIndex` para evitar deslocamento de linhas durante execuções concorrentes de IA e atualizações em lote.
 
 ### 🛡️ Segurança e Prevenção contra XSS

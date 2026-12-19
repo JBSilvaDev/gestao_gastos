@@ -19,15 +19,74 @@ const AI_MODELS = [
   { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite', role: 'Fallback Econômico' },
 ];
 
+const AI_CHAT_STORAGE_PREFIX = 'gg_ai_chat_v1';
+const AI_MAX_STORED_DISPLAY_MSGS = 100;
+const AI_CONTEXT_HISTORY_LIMIT = 5;
+
 let aiChatHistory = [];
+let aiDisplayMessages = [];
 let aiIsProcessing = false;
 
-function resetAiChat() {
+function getAiChatStorageKey() {
+  const email = (localStorage.getItem(typeof STORAGE_EMAIL_KEY !== 'undefined' ? STORAGE_EMAIL_KEY : 'gg_user_email') || '')
+    .trim()
+    .toLowerCase();
+  return email && email !== 'conectado' ? `${AI_CHAT_STORAGE_PREFIX}_${email}` : AI_CHAT_STORAGE_PREFIX;
+}
+
+function saveAiChatToStorage() {
+  try {
+    const payload = {
+      history: aiChatHistory.slice(-AI_CONTEXT_HISTORY_LIMIT),
+      messages: aiDisplayMessages.slice(-AI_MAX_STORED_DISPLAY_MSGS),
+    };
+    localStorage.setItem(getAiChatStorageKey(), JSON.stringify(payload));
+  } catch (err) {
+    console.warn('[AI] Não foi possível salvar histórico no localStorage:', err);
+  }
+}
+
+function clearAiChatStorage() {
   aiChatHistory = [];
+  aiDisplayMessages = [];
+  try {
+    localStorage.removeItem(getAiChatStorageKey());
+  } catch (_) {}
+}
+
+function formatAiMsgTimestamp(date = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(date.getDate())}/${pad(date.getMonth() + 1)} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function loadAiChatFromStorage() {
+  try {
+    const raw = localStorage.getItem(getAiChatStorageKey());
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    aiChatHistory = Array.isArray(parsed?.history) ? parsed.history.slice(-AI_CONTEXT_HISTORY_LIMIT) : [];
+    aiDisplayMessages = Array.isArray(parsed?.messages) ? parsed.messages.slice(-AI_MAX_STORED_DISPLAY_MSGS) : [];
+
+    const container = document.getElementById('ai-messages');
+    if (container && aiDisplayMessages.length > 0) {
+      container.innerHTML = '';
+      aiDisplayMessages.forEach((msg) => {
+        appendAiMessage(msg.text, msg.type || 'bot', false, msg.timestamp || '');
+      });
+      return true;
+    }
+  } catch (err) {
+    console.warn('[AI] Não foi possível restaurar histórico do localStorage:', err);
+  }
+  return false;
+}
+
+function resetAiChat() {
+  clearAiChatStorage();
   const container = document.getElementById('ai-messages');
   if (container) {
     container.innerHTML = '';
-    appendAiMessage('Olá! Sou seu assistente financeiro. Posso analisar seus gastos, registrar novos lançamentos ou atualizar itens existentes.', 'bot');
+    appendAiMessage('Olá! Sou seu assistente financeiro. Posso analisar seus gastos, registrar novos lançamentos ou atualizar itens existentes.', 'bot', false, formatAiMsgTimestamp());
   }
 }
 
@@ -163,7 +222,7 @@ REGRAS PARA GASTOS NO CARTÃO DE CRÉDITO:
   4. Se NÃO existir lançamento não pago para esse cartão: use "insert" com "type": "Despesa", "status": "Pendente", "desc" com o nome do cartão, "category" adequada (ex: "Cartão de Crédito" ou similar existente), "amount" com o valor e "obs" descrevendo o que foi gasto (ex: "Almoço (R$ 45,50)").
 - A cada inserção ou soma no cartão, preencha obrigatoriamente a observação ("obsEntry" ou "obs") com o que foi gasto.
 
-Se o usuário apenas fizer uma pergunta ou pedir sugestões, retorne "actions": [].
+Se o usuário apenas fizer uma pergunta, pedir uma explicação, tirar dúvidas ou solicitar sugestões/análises, retorne "actions": [] e formate o texto de "reply" em Markdown bem organizado (use títulos ###, negrito **...**, listas com - ou 1., e quebras de linha para facilitar a leitura).
 Entenda valores em reais (R$), se é entrada (Receita) ou saída (Despesa), escolha a categoria mais adequada dentre as existentes (ou crie uma coerente se não houver), preencha observações quando relevante, identifique se já foi pago ou está pendente, e se é gasto fixo ou recorrente.`;
 }
 
@@ -177,7 +236,7 @@ async function callGeminiWithFallback(userMessage, onProgress = () => {}, audioD
   const systemPrompt = buildSystemPrompt(context);
 
   const contents = [
-    ...aiChatHistory.slice(-8).map((msg) => ({
+    ...aiChatHistory.slice(-AI_CONTEXT_HISTORY_LIMIT).map((msg) => ({
       role: msg.role === 'user' ? 'user' : 'model',
       parts: [{ text: msg.text }],
     })),
@@ -583,23 +642,28 @@ function renderAiMarkdown(rawText) {
   return out.join('');
 }
 
-function setAiMessageContent(el, text, type = 'bot') {
+function setAiMessageContent(el, text, type = 'bot', timestamp = '') {
   if (!el) return;
-  if (type === 'bot') {
-    el.innerHTML = renderAiMarkdown(text);
-  } else {
-    el.textContent = text;
-  }
+  const bodyHtml = type === 'bot'
+    ? `<div class="ai-msg-body">${renderAiMarkdown(text)}</div>`
+    : `<div class="ai-msg-body">${escapeAiHtml(text)}</div>`;
+  const timeHtml = timestamp ? `<span class="ai-msg-time">${escapeAiHtml(timestamp)}</span>` : '';
+  el.innerHTML = `${bodyHtml}${timeHtml}`;
 }
 
-function appendAiMessage(text, type = 'bot') {
+function appendAiMessage(text, type = 'bot', persist = true, customTimestamp = null) {
   const container = document.getElementById('ai-messages');
   if (!container) return null;
+  const timestamp = customTimestamp !== null ? customTimestamp : (persist ? formatAiMsgTimestamp() : '');
   const div = document.createElement('div');
   div.className = `ai-msg ai-msg-${type}`;
-  setAiMessageContent(div, text, type);
+  setAiMessageContent(div, text, type, timestamp);
   container.appendChild(div);
   container.scrollTop = container.scrollHeight;
+  if (persist) {
+    aiDisplayMessages.push({ text, type, timestamp });
+    saveAiChatToStorage();
+  }
   return div;
 }
 
@@ -611,6 +675,8 @@ function initAiChat() {
   const badge = document.getElementById('ai-model-badge');
 
   if (!form || !input) return;
+
+  loadAiChatFromStorage();
 
   const micBtn = document.getElementById('ai-mic-btn');
   let mediaRecorder = null;
@@ -644,7 +710,7 @@ async function processAiRequest(displayText, promptText, audioData = null) {
     aiIsProcessing = true;
     if (sendBtn) sendBtn.disabled = true;
     if (micBtn) micBtn.disabled = true;
-    const loadingEl = appendAiMessage('Analisando...', 'bot');
+    const loadingEl = appendAiMessage('Analisando...', 'bot', false);
     let wakeLock = null;
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (_) {}
 
@@ -659,8 +725,9 @@ async function processAiRequest(displayText, promptText, audioData = null) {
       if (badge) badge.textContent = "Modelo ativo: " + modelUsed;
 
       const replyText = parsed.reply || 'Pronto!';
+      const replyTimestamp = formatAiMsgTimestamp();
       if (loadingEl) {
-        setAiMessageContent(loadingEl, replyText, 'bot');
+        setAiMessageContent(loadingEl, replyText, 'bot', replyTimestamp);
         const msgContainer = document.getElementById('ai-messages');
         if (msgContainer) msgContainer.scrollTop = msgContainer.scrollHeight;
       }
@@ -670,6 +737,9 @@ async function processAiRequest(displayText, promptText, audioData = null) {
         : displayText;
       aiChatHistory.push({ role: 'user', text: userHistoryText });
       aiChatHistory.push({ role: 'model', text: replyText });
+      aiChatHistory = aiChatHistory.slice(-AI_CONTEXT_HISTORY_LIMIT);
+      aiDisplayMessages.push({ text: replyText, type: 'bot', timestamp: replyTimestamp });
+      saveAiChatToStorage();
 
       if (Array.isArray(parsed.actions) && parsed.actions.length > 0) {
         const logs = await executeAiActions(parsed.actions);
@@ -795,11 +865,11 @@ async function processAiRequest(displayText, promptText, audioData = null) {
 
   if (clearBtn) {
     clearBtn.addEventListener('click', () => {
-      aiChatHistory = [];
+      clearAiChatStorage();
       const container = document.getElementById('ai-messages');
       if (container) {
         container.innerHTML = '';
-        appendAiMessage('Conversa limpa. Como posso ajudar com suas finanças?', 'bot');
+        appendAiMessage('Conversa limpa. Como posso ajudar com suas finanças?', 'bot', false);
       }
     });
   }
