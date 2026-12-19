@@ -215,8 +215,8 @@ Responda SEMPRE em JSON válido (sem markdown \`\`\`json) com a seguinte estrutu
     // Opcional: inclua apenas se o usuário pediu para inserir, alterar ou desativar algo.
     // Para INSERIR (para cartão novo com 1 ou vários itens de extrato, use "items": [{ "date": "DD/MM/YYYY", "desc": "...", "amount": 45.50 }]):
     // { "type": "insert", "data": { "date": "DD/MM/YYYY", "type": "Despesa" | "Receita", "category": "...", "desc": "...", "amount": 123.45, "status": "Pago" | "Pendente", "obs": "...", "gastoFixo": false, "recorrencia": false, "isCreditCard": false, "items": [] } }
-    // Para SOMAR gasto em cartão de crédito / despesa pendente existente (soma o valor no item pai e cria um item filho no extrato do cartão):
-    // { "type": "add_to_existing", "rowIndex": 12, "addAmount": 45.50, "obsEntry": "Almoço", "date": "DD/MM/YYYY" } (obsEntry apenas com o que foi gasto, sem repetir o valor)
+    // Para SOMAR gasto ou ABATER entrada/pagamento antecipado em cartão de crédito existente (atualiza o total do item pai e cria item filho no extrato do cartão):
+    // { "type": "add_to_existing", "rowIndex": 12, "addAmount": 45.50, "obsEntry": "Almoço", "date": "DD/MM/YYYY", "isEntry": false } (use "isEntry": true quando for pagamento antecipado, estorno ou abatimento para reduzir o total da fatura)
     // Para ALTERAR:
     // { "type": "update", "rowIndex": 12, "data": { "date": "...", "type": "...", "category": "...", "desc": "...", "amount": 123.45, "status": "...", "obs": "...", "gastoFixo": false, "recorrencia": false } }
     // Para DESATIVAR:
@@ -224,7 +224,8 @@ Responda SEMPRE em JSON válido (sem markdown \`\`\`json) com a seguinte estrutu
   ]
 }
 
-REGRAS PARA GASTOS NO CARTÃO DE CRÉDITO:
+REGRAS PARA GASTOS E ABATIMENTOS NO CARTÃO DE CRÉDITO (EXCLUSIVO PARA CARTÃO DE CRÉDITO):
+- IMPORTANTE: As regras abaixo (itens filhos no extrato / "items" / "add_to_existing" com "isEntry") aplicam-se EXCLUSIVAMENTE a lançamentos de **Cartão de Crédito**. Lançamentos de outros tipos (despesas comuns, PIX, débito, contas fixas, receitas, pagamentos de outras contas) DEVEM seguir o registro normal diretamente na tabela principal ("Base_Dados") via "insert" ou "update".
 - Sempre que o usuário informar um gasto no cartão de crédito (ex: "passei no cartão", "comprei no crédito", "gastei no cartão"):
   1. Se o usuário NÃO informou em qual cartão foi o gasto, NÃO insira nem altere nada ("actions": []) e pergunte em "reply" em qual cartão foi feito o gasto.
   2. Se o usuário informou o cartão, procure em "despesasPendentes" (e "lancamentos") um lançamento pendente (não Pago) correspondente a esse cartão no período adequado.
@@ -232,6 +233,7 @@ REGRAS PARA GASTOS NO CARTÃO DE CRÉDITO:
   4. Se NÃO existir lançamento não pago para esse cartão: use "insert" com "type": "Despesa", "status": "Pendente", "isCreditCard": true, "desc" com o nome do cartão, "category" adequada (ex: "Cartão de Crédito" ou similar existente), "amount" com a soma total e "items" com a lista de compras [{ "date": "DD/MM/YYYY", "desc": "...", "amount": 45.50 }] (se for só 1 compra, pode usar "items" com 1 item ou "obs" descrevendo o gasto).
 - A cada inserção ou soma no cartão, preencha obrigatoriamente "items", "obsEntry" ou "obs" com o que foi gasto.
 - Se o usuário colar um extrato/fatura de cartão com várias linhas (data, estabelecimento, valor), extraia todos os itens e lance automaticamente no extrato do cartão correspondente (perguntando apenas se não souber qual é o cartão).
+- PAGAMENTO ANTECIPADO / ABATIMENTO / ESTORNO NO CARTÃO: se o usuário informar que fez um pagamento antecipado, adiantamento, abatimento ou recebeu estorno em um cartão de crédito, NÃO crie uma nova linha na tabela principal ("insert"). Procure a fatura pendente do cartão em "despesasPendentes" e use "add_to_existing" com o "rowIndex" dela, "isEntry": true, "addAmount" com o valor pago/abatido, "date" (DD/MM/YYYY) e "obsEntry" descrevendo (ex: "Pagamento antecipado"). O sistema gravará como valor negativo no extrato e reduzirá o total da fatura automaticamente.
 
 Se o usuário apenas fizer uma pergunta, pedir uma explicação, tirar dúvidas ou solicitar sugestões/análises, retorne "actions": [] e formate o texto de "reply" em Markdown bem organizado (use títulos ###, negrito **...**, listas com - ou 1., e quebras de linha para facilitar a leitura).
 Entenda valores em reais (R$), se é entrada (Receita) ou saída (Despesa), escolha a categoria mais adequada dentre as existentes (ou crie uma coerente se não houver), preencha observações quando relevante, identifique se já foi pago ou está pendente, e se é gasto fixo ou recorrente.`;
@@ -554,19 +556,33 @@ async function executeAiActions(actions) {
       if (isSettledStatus) continue;
 
       const validItems = action.items
-        .map((it) => ({
-          addVal: parseAiAmount(it.addAmount ?? it.amount),
-          obsText: String(it.obsEntry || it.obs || 'Gasto no cartão').trim(),
-          itemDateBr: it.date ? normalizeAiBrDate(it.date) : normalizeAiBrDate(''),
-        }))
-        .filter((it) => it.addVal > 0);
+        .map((it) => {
+          const rawVal = parseAiAmount(it.addAmount ?? it.amount);
+          const isEntry = Boolean(it.isEntry || it.isAbatimento || String(it.type || '').toLowerCase().startsWith('entrad') || rawVal < 0);
+          const signedVal = rawVal === 0 ? 0 : (isEntry ? -Math.abs(rawVal) : Math.abs(rawVal));
+          return {
+            addVal: signedVal,
+            obsText: String(it.obsEntry || it.obs || (isEntry ? 'Pagamento antecipado' : 'Gasto no cartão')).trim(),
+            itemDateBr: it.date ? normalizeAiBrDate(it.date) : normalizeAiBrDate(''),
+          };
+        })
+        .filter((it) => Number.isFinite(it.addVal) && it.addVal !== 0);
       if (validItems.length === 0) continue;
 
       const totalAdd = Number(validItems.reduce((s, it) => s + it.addVal, 0).toFixed(2));
       const baseVal = existing.valOrig > 0 ? existing.valOrig : existing.amount;
-      const newAmount = Number((baseVal + totalAdd).toFixed(2));
+      const newAmount = Math.max(0, Number((baseVal + totalAdd).toFixed(2)));
 
-      if (existing.uuid && typeof addCardExtractItemsBatch === 'function') {
+      const isCardParent = Boolean(
+        existing.uuid &&
+        typeof addCardExtractItemsBatch === 'function' &&
+        (
+          (typeof isCreditCardCategory === 'function' && isCreditCardCategory(existing.category)) ||
+          (typeof cardItemsByParentUuid === 'object' && cardItemsByParentUuid && Array.isArray(cardItemsByParentUuid[existing.uuid]) && cardItemsByParentUuid[existing.uuid].length > 0)
+        )
+      );
+
+      if (isCardParent) {
         await addCardExtractItemsBatch(
           validItems.map((it) => ({
             parentUuid: existing.uuid,
@@ -615,10 +631,14 @@ async function executeAiActions(actions) {
       }
       existing.valOrig = newAmount;
       existing.amount = newAmount;
+      const deltaAbs = Math.abs(totalAdd).toFixed(2);
+      const deltaSign = totalAdd < 0 ? '-' : '+';
       logs.push(
         validItems.length === 1
-          ? `Somado R$ ${totalAdd.toFixed(2)} em "${existing.desc}" (Total: R$ ${newAmount.toFixed(2)})`
-          : `Adicionados ${validItems.length} itens em "${existing.desc}" (+ R$ ${totalAdd.toFixed(2)} | Total: R$ ${newAmount.toFixed(2)})`
+          ? (totalAdd < 0
+              ? `Abatido R$ ${deltaAbs} em "${existing.desc}" (Total: R$ ${newAmount.toFixed(2)})`
+              : `Somado R$ ${deltaAbs} em "${existing.desc}" (Total: R$ ${newAmount.toFixed(2)})`)
+          : `Adicionados ${validItems.length} itens em "${existing.desc}" (${deltaSign} R$ ${deltaAbs} | Total: R$ ${newAmount.toFixed(2)})`
       );
     } else if (action.type === 'deactivate' && action.rowIndex) {
       const rowIdx = Number(action.rowIndex);
