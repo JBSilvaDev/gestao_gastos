@@ -7,6 +7,9 @@ async function updateAiTabVisibility() {
   } catch (_) {
     aiBtn.classList.add('hidden');
   }
+  if (typeof window.updateNavIndicator === 'function') {
+    requestAnimationFrame(() => window.updateNavIndicator());
+  }
 }
 // Módulo de Inteligência Artificial (Gemini) com fallback de chaves e modelos
 const AI_KEYS_SHEET = 'API_Keys';

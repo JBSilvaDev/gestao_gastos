@@ -157,16 +157,28 @@ body {
 
 /* Topbar */
 .topbar {
-  background: var(--surface);
-  border-bottom: 1px solid var(--border);
-  padding: calc(12px + env(safe-area-inset-top)) 16px 12px;
+  position: fixed;
+  top: calc(10px + env(safe-area-inset-top));
+  left: 16px;
+  right: 16px;
+  max-width: 648px;
+  margin: 0 auto;
+  background: rgba(246, 248, 250, 0.52);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  box-shadow: var(--shadow-sm);
+  padding: 10px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  position: sticky;
-  top: 0;
-  z-index: 20;
+  z-index: 40;
+}
+
+[data-theme="dark"] .topbar {
+  background: rgba(21, 30, 50, 0.52);
 }
 
 .topbar-user {
@@ -279,16 +291,82 @@ body {
 }
 
 /* Container */
+.app-screen {
+  overflow-x: clip;
+  padding-top: calc(70px + env(safe-area-inset-top));
+}
+
 .container {
   max-width: 680px;
   margin: 0 auto;
   padding: 16px;
+  overflow-x: clip;
 }
 
 .tab-view {
   display: flex;
   flex-direction: column;
   gap: 14px;
+  will-change: transform, opacity;
+}
+
+.tab-view.tab-enter-right {
+  animation: tabSlideInRight 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tab-view.tab-enter-left {
+  animation: tabSlideInLeft 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.tab-view.tab-enter-up {
+  animation: tabSlideInUp 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes tabSlideInRight {
+  from {
+    opacity: 0;
+    transform: translateX(32px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes tabSlideInLeft {
+  from {
+    opacity: 0;
+    transform: translateX(-32px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes tabSlideInUp {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tab-view.tab-enter-right,
+  .tab-view.tab-enter-left,
+  .tab-view.tab-enter-up {
+    animation: none;
+  }
+  .nav-indicator,
+  .nav-btn,
+  .nav-btn span,
+  .nav-fab {
+    transition: none !important;
+  }
 }
 
 .card {
@@ -922,16 +1000,48 @@ textarea:focus-visible {
   bottom: 0;
   left: 0;
   right: 0;
-  background: var(--surface);
-  border-top: 1px solid var(--border);
+  background: transparent;
+  border-top: none;
+  pointer-events: none;
   display: flex;
   align-items: center;
   justify-content: space-around;
-  padding: 8px 16px calc(8px + env(safe-area-inset-bottom));
+  padding: 6px 16px calc(6px + env(safe-area-inset-bottom));
   z-index: 30;
 }
 
+.nav-indicator {
+  position: absolute;
+  top: 6px;
+  bottom: calc(6px + env(safe-area-inset-bottom));
+  left: 0;
+  width: 0;
+  border-radius: 14px;
+  background: rgba(37, 99, 235, 0.14);
+  border: 1px solid rgba(37, 99, 235, 0.25);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-sm);
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition:
+    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.2s ease;
+  will-change: transform, width;
+}
+
+[data-theme="dark"] .nav-indicator {
+  background: rgba(59, 130, 246, 0.2);
+  border-color: rgba(96, 165, 250, 0.28);
+}
+
 .nav-btn {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  max-width: 120px;
   background: transparent;
   border: none;
   color: var(--muted);
@@ -939,11 +1049,22 @@ textarea:focus-visible {
   flex-direction: column;
   align-items: center;
   gap: 2px;
+  padding: 6px 10px;
+  border-radius: 14px;
   cursor: pointer;
+  pointer-events: auto;
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
   font-size: 18px;
+  transition:
+    color 0.22s ease,
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.nav-btn span {
+  display: inline-block;
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
 .nav-btn small {
@@ -953,6 +1074,14 @@ textarea:focus-visible {
 .nav-btn.active {
   color: var(--primary);
   font-weight: 600;
+}
+
+.nav-btn.active span {
+  transform: translateY(-2px) scale(1.12);
+}
+
+.nav-btn:active {
+  transform: scale(0.93);
 }
 
 .nav-fab {
@@ -969,6 +1098,14 @@ textarea:focus-visible {
   user-select: none;
   -webkit-user-select: none;
   box-shadow: 0 4px 14px rgba(37, 99, 235, 0.45);
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s ease,
+    background 0.2s ease;
+}
+
+.nav-fab:active {
+  transform: scale(0.92);
 }
 
 @media (max-width: 520px) {

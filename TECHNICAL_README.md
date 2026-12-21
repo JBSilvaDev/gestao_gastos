@@ -142,8 +142,10 @@ Criada automaticamente pelo app (`ensureCardExtractSheet`) na primeira gravaçã
 - **Visualização de Detalhes e Extrato (`viewTransaction` / `#view-modal`):** Exibe modal com nome, valor (destacando valor original e já pago em caso de pagamento parcial), seção **Extrato do Cartão** (com opção de adicionar, editar e excluir itens filhos recalculando o `Valor_Original` do pai via `updateParentValOrig`) e observações separadas por `|` renderizadas em lista numerada.
 - **Exclusão Lógica e Modal Assíncrono:** Exibe modal personalizado de confirmação (`askDeleteConfirmation`) baseado em `Promise`. Ao confirmar, atualiza a coluna `Ativo` (Coluna P) para `FALSE` e grava `Updated_At` (Coluna R). O app ignora qualquer linha com `Ativo = FALSE` na leitura.
 
-### 📱 Ajustes de Layout e Safe Area Insets
+### 📱 Ajustes de Layout, Animações e Navegação por Gestos
 - **Respeito a Telas com Notch (`styles.css`):** Uso de `env(safe-area-inset-top)` e `env(safe-area-inset-bottom)` no cabeçalho e na barra de navegação inferior para perfeita renderização em aparelhos modernos.
+- **Barra Inferior Animada (`.nav-indicator` & `updateNavIndicator`):** Indicador deslizante posicionado dinamicamente sobre a aba ativa via `offsetLeft`/`offsetWidth` e `transform: translateX(...)`, com recálculo automático em `resize` e ao exibir/ocultar a aba da IA (`updateAiTabVisibility`).
+- **Transição Direcional e Swipe Horizontal (`switchTab` & `initTabSwipeGesture`):** Animações CSS direcionais (`tab-enter-right`, `tab-enter-left`, `tab-enter-up`) ao alternar abas, com suporte a `prefers-reduced-motion`, além de gesto touch horizontal em `main.container` com feedback visual de arraste para navegar entre as abas visíveis (`dashboard`, `transactions`, `ai`).
 - **Interação Mobile:** Utilização de `touch-action: manipulation` para evitar conflitos de rolagem e ocultação de barras de rolagem nativas via CSS.
 
 ---

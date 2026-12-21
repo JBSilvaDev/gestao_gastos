@@ -88,17 +88,67 @@ const tabViews = {
 const navButtons = document.querySelectorAll('[data-tab]');
 
 const navFab = document.querySelector('.nav-fab');
+const bottomNav = document.querySelector('.bottom-nav');
+const navIndicator = document.querySelector('.nav-indicator');
+let currentTab = null;
+
+function getVisibleNavTabs() {
+  if (!bottomNav) return ['dashboard', 'transactions'];
+  return Array.from(bottomNav.querySelectorAll('.nav-btn:not(.hidden)'))
+    .map((btn) => btn.dataset.tab)
+    .filter(Boolean);
+}
+
+function updateNavIndicator(tabName = currentTab) {
+  if (!bottomNav || !navIndicator) return;
+  const activeBtn = bottomNav.querySelector(`.nav-btn[data-tab="${tabName}"]:not(.hidden)`);
+  if (!activeBtn || activeBtn.offsetWidth === 0) {
+    navIndicator.style.opacity = '0';
+    return;
+  }
+  navIndicator.style.width = `${activeBtn.offsetWidth}px`;
+  navIndicator.style.transform = `translateX(${activeBtn.offsetLeft}px)`;
+  navIndicator.style.opacity = '1';
+}
+
+window.updateNavIndicator = updateNavIndicator;
+window.addEventListener('resize', () => updateNavIndicator());
 
 function switchTab(tabName) {
+  const order = getVisibleNavTabs();
+  const prevIdx = order.indexOf(currentTab);
+  const nextIdx = order.indexOf(tabName);
+  let animClass = '';
+
+  if (currentTab && currentTab !== tabName) {
+    if (prevIdx !== -1 && nextIdx !== -1) {
+      animClass = nextIdx > prevIdx ? 'tab-enter-right' : 'tab-enter-left';
+    } else if (tabName === 'form') {
+      animClass = 'tab-enter-up';
+    } else {
+      animClass = 'tab-enter-left';
+    }
+  }
+
   Object.entries(tabViews).forEach(([key, el]) => {
+    el.classList.remove('tab-enter-right', 'tab-enter-left', 'tab-enter-up');
     el.classList.toggle('hidden', key !== tabName);
   });
+
+  if (animClass && tabViews[tabName]) {
+    void tabViews[tabName].offsetWidth;
+    tabViews[tabName].classList.add(animClass);
+  }
+
   navButtons.forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.tab === tabName);
   });
   if (navFab) {
     navFab.classList.toggle('hidden', tabName === 'form' || tabName === 'ai');
   }
+
+  currentTab = tabName;
+  requestAnimationFrame(() => updateNavIndicator(tabName));
 }
 
 function formatBRL(value) {
@@ -220,12 +270,17 @@ const PT_MONTH_NAMES = [
   'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
 ];
 
+const PT_MONTH_SHORT = [
+  'Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun',
+  'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez',
+];
+
 function formatPeriodLabel(val) {
   if (val === 'Todos') return 'Todos os períodos';
   const match = val.match(/^(\d{4})-(\d{2})$/);
   if (match) {
     const mIdx = parseInt(match[2], 10) - 1;
-    return `${PT_MONTH_NAMES[mIdx] || match[2]} / ${match[1]}`;
+    return `${PT_MONTH_SHORT[mIdx] || match[2]} / ${match[1]}`;
   }
   return val;
 }
@@ -2243,6 +2298,98 @@ navButtons.forEach((btn) => {
     switchTab(btn.dataset.tab);
   });
 });
+
+(function initTabSwipeGesture() {
+  const container = document.querySelector('main.container');
+  if (!container) return;
+
+  let startX = 0;
+  let startY = 0;
+  let startTime = 0;
+  let axis = null;
+  let activeEl = null;
+
+  container.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches.length !== 1) return;
+      if (document.querySelector('.modal-overlay:not(.hidden)')) return;
+      if (!currentTab || currentTab === 'form') return;
+      if (e.target.closest('input, textarea, select, option, [contenteditable="true"]')) return;
+
+      const touch = e.touches[0];
+      startX = touch.clientX;
+      startY = touch.clientY;
+      startTime = Date.now();
+      axis = null;
+      activeEl = tabViews[currentTab] || null;
+    },
+    { passive: true },
+  );
+
+  container.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!activeEl || axis === 'y' || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      const dx = touch.clientX - startX;
+      const dy = touch.clientY - startY;
+
+      if (axis === null) {
+        if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
+        axis = Math.abs(dx) > Math.abs(dy) * 1.25 ? 'x' : 'y';
+        if (axis === 'y') return;
+      }
+
+      const order = getVisibleNavTabs();
+      const idx = order.indexOf(currentTab);
+      const hasTarget = (dx < 0 && idx < order.length - 1) || (dx > 0 && idx > 0);
+      const factor = hasTarget ? 0.32 : 0.1;
+
+      activeEl.style.transition = 'none';
+      activeEl.style.transform = `translateX(${dx * factor}px)`;
+      if (hasTarget) {
+        activeEl.style.opacity = String(Math.max(0.55, 1 - Math.abs(dx) / 480));
+      }
+    },
+    { passive: true },
+  );
+
+  function finishSwipe(e, cancelled) {
+    if (!activeEl) return;
+    const el = activeEl;
+    activeEl = null;
+
+    if (axis !== 'x') return;
+
+    const touch = e.changedTouches && e.changedTouches[0];
+    const dx = touch ? touch.clientX - startX : 0;
+    const elapsed = Date.now() - startTime;
+    const order = getVisibleNavTabs();
+    const idx = order.indexOf(currentTab);
+    const targetTab = dx < 0 ? order[idx + 1] : order[idx - 1];
+    const shouldSwitch = !cancelled && Boolean(targetTab) && (Math.abs(dx) >= 65 || (Math.abs(dx) >= 32 && elapsed < 260));
+
+    if (shouldSwitch) {
+      el.style.transition = '';
+      el.style.transform = '';
+      el.style.opacity = '';
+      switchTab(targetTab);
+    } else {
+      el.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
+      el.style.transform = '';
+      el.style.opacity = '';
+      setTimeout(() => {
+        if (el.style.transition.includes('cubic-bezier')) {
+          el.style.transition = '';
+        }
+      }, 240);
+    }
+  }
+
+  container.addEventListener('touchend', (e) => finishSwipe(e, false), { passive: true });
+  container.addEventListener('touchcancel', (e) => finishSwipe(e, true), { passive: true });
+})();
 
 const btnBiometricLogin = document.getElementById('btn-biometric-login');
 
