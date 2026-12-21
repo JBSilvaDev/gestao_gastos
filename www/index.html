@@ -11,7 +11,7 @@
       document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=25" />
+  <link rel="stylesheet" href="styles.css?v=26" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
@@ -41,6 +41,7 @@
         <span id="user-email" class="user-email"></span>
         <div id="user-menu" class="user-menu hidden">
           <button id="btn-add-apikey" class="btn-ghost user-menu-item" type="button">Incluir Chave de API</button>
+          <button id="btn-about" class="btn-ghost user-menu-item" type="button">Sobre</button>
           <button id="btn-logout" class="btn-ghost user-menu-item" type="button">Sair</button>
         </div>
       </div>
@@ -280,6 +281,47 @@
           </form>
         </section>
       </div>
+
+      <!-- ABA: SOBRE -->
+      <div id="tab-about" class="tab-view about-view hidden">
+        <section class="about-card">
+          <div class="about-brand">
+            <div class="brand-badge about-badge">💸</div>
+            <h2>Gestão de Gastos</h2>
+          </div>
+
+          <div class="about-user-box">
+            <div id="about-user-avatar" class="about-avatar">👤</div>
+            <div class="about-user-info">
+              <strong id="about-user-name">Usuário</strong>
+              <span id="about-user-email">email@exemplo.com</span>
+            </div>
+          </div>
+
+          <div class="about-links">
+            <a class="about-link-btn" href="https://jbsilva.netlify.app/" target="_blank" rel="noopener noreferrer">
+              <span>🌐</span>
+              <span>JB Silva | Portfólio</span>
+            </a>
+            <a class="about-link-btn" href="https://github.com/JBSilvaDev/gestao_gastos" target="_blank" rel="noopener noreferrer">
+              <span>💻</span>
+              <span>Repositório GitHub</span>
+            </a>
+            <a class="about-link-btn" href="https://www.linkedin.com/in/jbsilvadev" target="_blank" rel="noopener noreferrer">
+              <span>🔗</span>
+              <span>LinkedIn</span>
+            </a>
+            <a class="about-link-btn" href="mailto:jbsilva.dev@outlook.com">
+              <span>✉️</span>
+              <span>E-mail de contato</span>
+            </a>
+          </div>
+
+          <p class="about-copyright">© 2026 JB Silva. Todos os direitos reservados.</p>
+
+          <button type="button" id="btn-about-back" class="btn-ghost about-back-btn">← Voltar ao início</button>
+        </section>
+      </div>
     </main>
 
     <!-- Bottom Navigation -->
@@ -417,7 +459,7 @@
   </div>
   </div>
 
-  <script src="app.js?v=23"></script>
+  <script src="app.js?v=26"></script>
   <script src="ai.js?v=13"></script>
 </body>
 </html>

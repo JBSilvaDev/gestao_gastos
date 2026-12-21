@@ -7,7 +7,7 @@
 ## 🌟 Principais Funcionalidades
 
 ### 📊 Painel Financeiro (Dashboard)
-- **Perfil e Menu do Usuário:** Nome do usuário exibido no topo com avatar clicável contendo menu dropdown para incluir chave de API da IA e realizar logout rápido.
+- **Perfil e Menu do Usuário:** Nome do usuário exibido no topo com avatar clicável contendo menu dropdown para incluir chave de API da IA, acessar a tela **Sobre** (com dados da conta logada, portfólio, GitHub, LinkedIn, e-mail de contato e copyright) e realizar logout rápido.
 - **Botão Flutuante de Ação (FAB):** Adicione novos lançamentos a qualquer momento através do botão flutuante `+` fixado no canto inferior direito.
 - **Visão Geral Instantânea:** Acompanhe o saldo real do período considerando apenas as entradas e despesas já realizadas (itens pendentes não alteram o saldo até serem pagos ou recebidos).
 - **Gráficos Interativos:**

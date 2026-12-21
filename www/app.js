@@ -83,6 +83,7 @@ const tabViews = {
   transactions: document.getElementById('tab-transactions'),
   form: document.getElementById('tab-form'),
   ai: document.getElementById('tab-ai'),
+  about: document.getElementById('tab-about'),
 };
 const navButtons = document.querySelectorAll('[data-tab]');
 
@@ -143,7 +144,10 @@ function switchTab(tabName) {
     btn.classList.toggle('active', btn.dataset.tab === tabName);
   });
   if (navFab) {
-    navFab.classList.toggle('hidden', tabName === 'form' || tabName === 'ai');
+    navFab.classList.toggle('hidden', tabName === 'form' || tabName === 'ai' || tabName === 'about');
+  }
+  if (tabName === 'about') {
+    renderAboutUserInfo();
   }
 
   currentTab = tabName;
@@ -2571,6 +2575,34 @@ window.addEventListener('load', async () => {
   }
 });
 
+function renderAboutUserInfo() {
+  const nameEl = document.getElementById('about-user-name');
+  const emailEl = document.getElementById('about-user-email');
+  const avatarEl = document.getElementById('about-user-avatar');
+
+  const storedName = localStorage.getItem(STORAGE_NAME_KEY);
+  const storedEmail = localStorage.getItem(STORAGE_EMAIL_KEY);
+  const pic = localStorage.getItem(STORAGE_PICTURE_KEY);
+
+  if (nameEl) nameEl.textContent = storedName || 'Usuário conectado';
+  if (emailEl) {
+    emailEl.textContent = storedEmail && storedEmail !== 'Conectado' ? storedEmail : 'E-mail não disponível';
+  }
+  if (avatarEl) {
+    if (pic) {
+      avatarEl.innerHTML = '';
+      const img = document.createElement('img');
+      img.src = pic;
+      img.alt = 'Avatar do usuário';
+      img.className = 'avatar-img';
+      img.referrerPolicy = 'no-referrer';
+      avatarEl.appendChild(img);
+    } else {
+      avatarEl.textContent = '👤';
+    }
+  }
+}
+
 function renderUserAvatar() {
   const avatarEl = document.querySelector('.topbar-user .avatar');
   if (!avatarEl) return;
@@ -2590,6 +2622,8 @@ function renderUserAvatar() {
 renderUserAvatar();
 const userMenuTrigger = document.getElementById('user-menu-trigger');
 const userMenu = document.getElementById('user-menu');
+const btnAbout = document.getElementById('btn-about');
+const btnAboutBack = document.getElementById('btn-about-back');
 if (userMenuTrigger && userMenu) {
   userMenuTrigger.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -2597,6 +2631,18 @@ if (userMenuTrigger && userMenu) {
   });
   document.addEventListener('click', () => {
     userMenu.classList.add('hidden');
+  });
+}
+if (btnAbout && userMenu) {
+  btnAbout.addEventListener('click', (e) => {
+    e.stopPropagation();
+    userMenu.classList.add('hidden');
+    switchTab('about');
+  });
+}
+if (btnAboutBack) {
+  btnAboutBack.addEventListener('click', () => {
+    switchTab('dashboard');
   });
 }
 
