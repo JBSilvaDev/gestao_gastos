@@ -79,6 +79,7 @@ body {
   color: var(--text);
   min-height: 100vh;
   padding-bottom: calc(84px + env(safe-area-inset-bottom));
+  overscroll-behavior-y: contain;
 }
 
 .hidden {
@@ -179,6 +180,12 @@ body {
 
 [data-theme="dark"] .topbar {
   background: rgba(21, 30, 50, 0.52);
+}
+
+.topbar .period-select,
+.topbar .btn-icon {
+  background: transparent;
+  border: none;
 }
 
 .topbar-user {
@@ -301,6 +308,57 @@ body {
   margin: 0 auto;
   padding: 16px;
   overflow-x: clip;
+  overscroll-behavior-y: contain;
+}
+
+.pull-refresh-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 0;
+  opacity: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 500;
+  transition: height 0.22s ease, opacity 0.2s ease, margin-bottom 0.22s ease;
+  pointer-events: none;
+}
+
+.pull-refresh-indicator.visible {
+  margin-bottom: 10px;
+}
+
+.pull-refresh-icon {
+  display: inline-block;
+  font-size: 15px;
+  transition: transform 0.2s ease;
+}
+
+.pull-refresh-indicator.ready {
+  color: var(--primary);
+}
+
+.pull-refresh-indicator.ready .pull-refresh-icon {
+  transform: rotate(180deg);
+}
+
+.pull-refresh-indicator.refreshing {
+  color: var(--primary);
+}
+
+.pull-refresh-indicator.refreshing .pull-refresh-icon {
+  animation: pullRefreshSpin 0.8s linear infinite;
+}
+
+@keyframes pullRefreshSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 .tab-view {
@@ -311,21 +369,21 @@ body {
 }
 
 .tab-view.tab-enter-right {
-  animation: tabSlideInRight 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: tabSlideInRight 0.68s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .tab-view.tab-enter-left {
-  animation: tabSlideInLeft 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: tabSlideInLeft 0.68s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .tab-view.tab-enter-up {
-  animation: tabSlideInUp 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: tabSlideInUp 0.64s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @keyframes tabSlideInRight {
   from {
     opacity: 0;
-    transform: translateX(32px);
+    transform: translateX(24px);
   }
   to {
     opacity: 1;
@@ -336,7 +394,7 @@ body {
 @keyframes tabSlideInLeft {
   from {
     opacity: 0;
-    transform: translateX(-32px);
+    transform: translateX(-24px);
   }
   to {
     opacity: 1;
@@ -1026,9 +1084,9 @@ textarea:focus-visible {
   z-index: 0;
   opacity: 0;
   transition:
-    transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
-    width 0.32s cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 0.2s ease;
+    transform 0.42s cubic-bezier(0.16, 1, 0.3, 1),
+    width 0.42s cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 0.28s ease;
   will-change: transform, width;
 }
 

@@ -41,7 +41,6 @@ const loginScreen = document.getElementById('login-screen');
 const appScreen = document.getElementById('app-screen');
 const btnGoogleLogin = document.getElementById('btn-google-login');
 const btnLogout = document.getElementById('btn-logout');
-const btnRefresh = document.getElementById('btn-refresh');
 const btnThemeToggle = document.getElementById('btn-theme-toggle');
 const btnToggleEye = document.getElementById('btn-toggle-eye');
 const btnToggleEyeTx = document.getElementById('btn-toggle-eye-tx');
@@ -2225,7 +2224,6 @@ btnLogout.addEventListener('click', () => {
   btnBiometricLogin?.classList.add('hidden');
 });
 
-btnRefresh.addEventListener('click', () => loadTransactions());
 const EYE_OPEN_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
 const EYE_CLOSED_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`;
 
@@ -2299,22 +2297,37 @@ navButtons.forEach((btn) => {
   });
 });
 
-(function initTabSwipeGesture() {
+(function initAppGestures() {
   const container = document.querySelector('main.container');
+  const pullIndicator = document.getElementById('pull-refresh-indicator');
+  const pullText = pullIndicator?.querySelector('.pull-refresh-text');
+  const pullIcon = pullIndicator?.querySelector('.pull-refresh-icon');
   if (!container) return;
 
+  const PULL_THRESHOLD = 64;
   let startX = 0;
   let startY = 0;
   let startTime = 0;
-  let axis = null;
+  let axis = null; // 'x' | 'y-refresh' | 'scroll'
   let activeEl = null;
+  let pullDist = 0;
+  let isRefreshing = false;
+
+  function resetPullIndicator() {
+    if (!pullIndicator) return;
+    pullIndicator.style.transition = 'height 0.22s ease, opacity 0.2s ease, margin-bottom 0.22s ease';
+    pullIndicator.style.height = '0px';
+    pullIndicator.style.opacity = '0';
+    pullIndicator.classList.remove('visible', 'ready', 'refreshing');
+    if (pullIcon) pullIcon.textContent = '↓';
+    if (pullText) pullText.textContent = 'Puxe para atualizar';
+  }
 
   container.addEventListener(
     'touchstart',
     (e) => {
-      if (e.touches.length !== 1) return;
+      if (e.touches.length !== 1 || isRefreshing) return;
       if (document.querySelector('.modal-overlay:not(.hidden)')) return;
-      if (!currentTab || currentTab === 'form') return;
       if (e.target.closest('input, textarea, select, option, [contenteditable="true"]')) return;
 
       const touch = e.touches[0];
@@ -2322,6 +2335,7 @@ navButtons.forEach((btn) => {
       startY = touch.clientY;
       startTime = Date.now();
       axis = null;
+      pullDist = 0;
       activeEl = tabViews[currentTab] || null;
     },
     { passive: true },
@@ -2330,65 +2344,131 @@ navButtons.forEach((btn) => {
   container.addEventListener(
     'touchmove',
     (e) => {
-      if (!activeEl || axis === 'y' || e.touches.length !== 1) return;
+      if (!activeEl || axis === 'scroll' || isRefreshing || e.touches.length !== 1) return;
+
       const touch = e.touches[0];
       const dx = touch.clientX - startX;
       const dy = touch.clientY - startY;
 
       if (axis === null) {
-        if (Math.abs(dx) < 12 && Math.abs(dy) < 12) return;
-        axis = Math.abs(dx) > Math.abs(dy) * 1.25 ? 'x' : 'y';
-        if (axis === 'y') return;
+        if (Math.abs(dx) < 16 && Math.abs(dy) < 16) return;
+
+        // Exige gesto reto: horizontal (dx > 2*dy) ou vertical para baixo no topo (dy > 2*dx)
+        if (currentTab !== 'form' && Math.abs(dx) > Math.abs(dy) * 2) {
+          axis = 'x';
+        } else if (dy > 0 && dy > Math.abs(dx) * 2) {
+          const scrollParent = e.target.closest('#ai-messages, .period-menu, .user-menu');
+          const atPageTop = (window.scrollY || document.documentElement.scrollTop || 0) <= 0;
+          const atInnerTop = !scrollParent || scrollParent.scrollTop <= 0;
+          axis = atPageTop && atInnerTop ? 'y-refresh' : 'scroll';
+        } else {
+          axis = 'scroll';
+        }
+
+        if (axis === 'scroll') return;
       }
 
-      const order = getVisibleNavTabs();
-      const idx = order.indexOf(currentTab);
-      const hasTarget = (dx < 0 && idx < order.length - 1) || (dx > 0 && idx > 0);
-      const factor = hasTarget ? 0.32 : 0.1;
+      if (axis === 'x') {
+        e.preventDefault();
+        const order = getVisibleNavTabs();
+        const idx = order.indexOf(currentTab);
+        const hasTarget = (dx < 0 && idx < order.length - 1) || (dx > 0 && idx > 0);
+        const factor = hasTarget ? 0.32 : 0.1;
+        const offsetX = Math.max(-90, Math.min(90, dx * factor));
 
-      activeEl.style.transition = 'none';
-      activeEl.style.transform = `translateX(${dx * factor}px)`;
-      if (hasTarget) {
-        activeEl.style.opacity = String(Math.max(0.55, 1 - Math.abs(dx) / 480));
+        activeEl.style.transition = 'none';
+        activeEl.style.transform = `translateX(${offsetX}px)`;
+        if (hasTarget) {
+          activeEl.style.opacity = String(Math.max(0.6, 1 - Math.abs(dx) / 500));
+        }
+      } else if (axis === 'y-refresh' && pullIndicator) {
+        e.preventDefault();
+        const clampedDy = Math.max(0, dy);
+        pullDist = Math.min(96, Math.pow(clampedDy, 0.85));
+
+        pullIndicator.style.transition = 'none';
+        pullIndicator.style.height = `${Math.min(44, pullDist * 0.65)}px`;
+        pullIndicator.style.opacity = String(Math.min(1, pullDist / 36));
+        pullIndicator.classList.add('visible');
+
+        const isReady = pullDist >= PULL_THRESHOLD;
+        pullIndicator.classList.toggle('ready', isReady);
+        if (pullText) {
+          pullText.textContent = isReady ? 'Solte para atualizar' : 'Puxe para atualizar';
+        }
+
+        activeEl.style.transition = 'none';
+        activeEl.style.transform = `translateY(${pullDist * 0.3}px)`;
       }
     },
-    { passive: true },
+    { passive: false },
   );
 
-  function finishSwipe(e, cancelled) {
+  async function finishGesture(e, cancelled) {
     if (!activeEl) return;
     const el = activeEl;
+    const gestureAxis = axis;
     activeEl = null;
+    axis = null;
 
-    if (axis !== 'x') return;
+    if (gestureAxis === 'x') {
+      const touch = e.changedTouches && e.changedTouches[0];
+      const dx = touch ? touch.clientX - startX : 0;
+      const elapsed = Date.now() - startTime;
+      const order = getVisibleNavTabs();
+      const idx = order.indexOf(currentTab);
+      const targetTab = dx < 0 ? order[idx + 1] : order[idx - 1];
+      const shouldSwitch = !cancelled && Boolean(targetTab) && (Math.abs(dx) >= 65 || (Math.abs(dx) >= 32 && elapsed < 260));
 
-    const touch = e.changedTouches && e.changedTouches[0];
-    const dx = touch ? touch.clientX - startX : 0;
-    const elapsed = Date.now() - startTime;
-    const order = getVisibleNavTabs();
-    const idx = order.indexOf(currentTab);
-    const targetTab = dx < 0 ? order[idx + 1] : order[idx - 1];
-    const shouldSwitch = !cancelled && Boolean(targetTab) && (Math.abs(dx) >= 65 || (Math.abs(dx) >= 32 && elapsed < 260));
-
-    if (shouldSwitch) {
-      el.style.transition = '';
+      if (shouldSwitch) {
+        el.style.transition = '';
+        el.style.transform = '';
+        el.style.opacity = '';
+        switchTab(targetTab);
+      } else {
+        el.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
+        el.style.transform = '';
+        el.style.opacity = '';
+        setTimeout(() => {
+          if (el.style.transition.includes('cubic-bezier')) {
+            el.style.transition = '';
+          }
+        }, 240);
+      }
+    } else if (gestureAxis === 'y-refresh') {
+      el.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
       el.style.transform = '';
-      el.style.opacity = '';
-      switchTab(targetTab);
-    } else {
-      el.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease';
-      el.style.transform = '';
-      el.style.opacity = '';
       setTimeout(() => {
         if (el.style.transition.includes('cubic-bezier')) {
           el.style.transition = '';
         }
       }, 240);
+
+      if (!cancelled && pullDist >= PULL_THRESHOLD && !isRefreshing) {
+        isRefreshing = true;
+        if (pullIndicator) {
+          pullIndicator.style.transition = 'height 0.2s ease, opacity 0.2s ease';
+          pullIndicator.style.height = '40px';
+          pullIndicator.style.opacity = '1';
+          pullIndicator.classList.remove('ready');
+          pullIndicator.classList.add('visible', 'refreshing');
+          if (pullIcon) pullIcon.textContent = '↻';
+          if (pullText) pullText.textContent = 'Atualizando...';
+        }
+        try {
+          await loadTransactions();
+        } finally {
+          isRefreshing = false;
+          resetPullIndicator();
+        }
+      } else {
+        resetPullIndicator();
+      }
     }
   }
 
-  container.addEventListener('touchend', (e) => finishSwipe(e, false), { passive: true });
-  container.addEventListener('touchcancel', (e) => finishSwipe(e, true), { passive: true });
+  container.addEventListener('touchend', (e) => finishGesture(e, false), { passive: true });
+  container.addEventListener('touchcancel', (e) => finishGesture(e, true), { passive: true });
 })();
 
 const btnBiometricLogin = document.getElementById('btn-biometric-login');

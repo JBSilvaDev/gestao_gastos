@@ -32,7 +32,7 @@
 - **Edição, Visualização e Exclusão Segura:** Visualize detalhes completos de qualquer lançamento (incluindo observações formatadas em lista), edite dados existentes ou realize exclusões de forma transparente com modal de confirmação personalizado.
 
 ### 📱 Experiência Mobile
-- **Navegação Fluida e Gestos:** Barra inferior com indicador animado que desliza entre as abas selecionadas, transição suave ao trocar de tela e suporte a deslizar o dedo para os lados (swipe) para alternar entre Principal, Transações e IA.
+- **Navegação Fluida e Gestos:** Barra inferior com indicador animado que desliza entre as abas selecionadas, transição suave ao trocar de tela, gesto horizontal para alternar entre Principal, Transações e IA, e gesto de puxar para baixo no topo da tela para atualizar os dados da planilha.
 - **Design Adaptativo para Celulares:** Layout otimizado com suporte a margens de segurança para telas com notch (`safe-area-inset`) e rolagem suave sem barras visíveis.
 - **Tema Escuro e Claro:** Visual escuro por padrão com alternância rápida para o modo claro diretamente pelo botão no topo da tela.
 

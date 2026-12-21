@@ -145,7 +145,7 @@ Criada automaticamente pelo app (`ensureCardExtractSheet`) na primeira gravaçã
 ### 📱 Ajustes de Layout, Animações e Navegação por Gestos
 - **Respeito a Telas com Notch (`styles.css`):** Uso de `env(safe-area-inset-top)` e `env(safe-area-inset-bottom)` no cabeçalho e na barra de navegação inferior para perfeita renderização em aparelhos modernos.
 - **Barra Inferior Animada (`.nav-indicator` & `updateNavIndicator`):** Indicador deslizante posicionado dinamicamente sobre a aba ativa via `offsetLeft`/`offsetWidth` e `transform: translateX(...)`, com recálculo automático em `resize` e ao exibir/ocultar a aba da IA (`updateAiTabVisibility`).
-- **Transição Direcional e Swipe Horizontal (`switchTab` & `initTabSwipeGesture`):** Animações CSS direcionais (`tab-enter-right`, `tab-enter-left`, `tab-enter-up`) ao alternar abas, com suporte a `prefers-reduced-motion`, além de gesto touch horizontal em `main.container` com feedback visual de arraste para navegar entre as abas visíveis (`dashboard`, `transactions`, `ai`).
+- **Transição Direcional, Swipe Horizontal e Pull-to-Refresh (`switchTab` & `initAppGestures`):** Animações CSS direcionais (`tab-enter-right`, `tab-enter-left`, `tab-enter-up`) ao alternar abas (com suporte a `prefers-reduced-motion`), gesto horizontal estritamente travado no eixo X (`dx > 2*dy` com `preventDefault`) em `main.container` para navegar entre as abas visíveis (`dashboard`, `transactions`, `ai`), e gesto vertical reto no topo da página (`pull-refresh-indicator`) para disparar `loadTransactions()`.
 - **Interação Mobile:** Utilização de `touch-action: manipulation` para evitar conflitos de rolagem e ocultação de barras de rolagem nativas via CSS.
 
 ---
