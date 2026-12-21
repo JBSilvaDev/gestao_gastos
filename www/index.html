@@ -377,8 +377,16 @@
       <h3 id="view-modal-title">Detalhes do Lançamento</h3>
       <div class="view-details">
         <div class="view-field">
-          <span class="view-label">Nome</span>
-          <strong id="view-modal-name" class="view-value"></strong>
+          <div class="view-name-closing-row">
+            <div class="view-name-col">
+              <span class="view-label">Nome</span>
+              <strong id="view-modal-name" class="view-value"></strong>
+            </div>
+            <div id="view-closing-day-wrap" class="view-closing-day-wrap hidden">
+              <label for="view-extract-closing-day" class="view-label">Fechamento</label>
+              <input type="date" id="view-extract-closing-day" aria-label="Data de fechamento da fatura" />
+            </div>
+          </div>
         </div>
         <div class="view-field">
           <span class="view-label">Valor</span>
@@ -400,7 +408,14 @@
             </div>
             <div class="view-extract-form-row">
               <input type="text" id="view-extract-amount" inputmode="decimal" placeholder="Valor (R$)" required />
-              <input type="text" id="view-extract-desc" placeholder="Descrição (ex: Almoço ou Pagamento parcial)" required />
+              <input type="text" id="view-extract-desc" placeholder="Descrição (ex: Almoço ou Netflix)" required />
+            </div>
+            <div class="view-extract-form-row view-extract-recurring-row">
+              <label class="checkbox-label">
+                <input type="checkbox" id="view-extract-recurring" />
+                <span>🔄 Recorrente / Parcelado</span>
+              </label>
+              <input type="number" id="view-extract-installments" class="hidden" min="0" max="120" step="1" placeholder="Parcelas (0 = fixo)" aria-label="Quantidade de parcelas" />
             </div>
             <div class="view-extract-form-actions">
               <button type="button" id="view-extract-cancel-btn" class="btn-ghost btn-sm">Cancelar</button>
@@ -418,6 +433,7 @@
         <button type="button" id="view-close-btn" class="btn-primary">Fechar</button>
       </div>
     </div>
+  </div>
   </div>
 
   <script src="app.js?v=20"></script>

@@ -4,7 +4,7 @@ const SPREADSHEET_ID = '15W20bARXrzi-pmdkGk5TTFyZbceGfHdBZibFfptjh8w';
 const SHEET_NAME = 'Base_Dados';
 const SHEET_GID = 1001;
 const CARD_EXTRACT_SHEET = 'Extrato_Cartao';
-const CARD_EXTRACT_HEADERS = ['UUID', 'Parent_UUID', 'Data', 'Descrição', 'Valor', 'Ativo', 'Created_At', 'Updated_At', 'Created_By'];
+const CARD_EXTRACT_HEADERS = ['UUID', 'Parent_UUID', 'Data', 'Descrição', 'Valor', 'Recorrente', 'Qtd_Recorrencia', 'Fechamento', 'Ativo', 'Created_At', 'Updated_At', 'Created_By'];
 
 const STORAGE_TOKEN_KEY = 'gg_access_token';
 const STORAGE_EXPIRES_KEY = 'gg_token_expires_at';
@@ -573,7 +573,7 @@ async function ensureCardExtractSheet() {
     );
     cardExtractSheetName = CARD_EXTRACT_SHEET;
     cardExtractSheetGid = created?.replies?.[0]?.addSheet?.properties?.sheetId ?? null;
-    const headerRange = encodeURIComponent(`${cardExtractSheetName}!A1:I1`);
+    const headerRange = encodeURIComponent(`${cardExtractSheetName}!A1:L1`);
     await sheetsFetch(
       `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${headerRange}?valueInputOption=USER_ENTERED`,
       {
@@ -591,7 +591,7 @@ async function loadCardExtractItems() {
   cardExtractLastRow = 1;
   try {
     await ensureCardExtractSheet();
-    const range = encodeURIComponent(`${cardExtractSheetName}!A1:I`);
+    const range = encodeURIComponent(`${cardExtractSheetName}!A1:L`);
     const data = await sheetsFetch(
       `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`
     );
@@ -600,16 +600,21 @@ async function loadCardExtractItems() {
     for (let idx = 1; idx < rows.length; idx++) {
       const row = rows[idx];
       if (!row || row.length < 5) continue;
-      const ativo = String(row[5] ?? 'TRUE').trim().toUpperCase() !== 'FALSE';
+      const ativo = String(row[8] ?? 'TRUE').trim().toUpperCase() !== 'FALSE';
       if (!ativo) continue;
       const uuid = String(row[0] || '').trim();
       const parentUuid = String(row[1] || '').trim();
       const date = String(row[2] || '').trim();
       const desc = String(row[3] || '').trim();
       const amount = parseBRL(row[4]);
-      const createdAt = String(row[6] || '').trim();
-      const updatedAt = String(row[7] || '').trim();
-      const createdBy = String(row[8] || '').trim();
+      const recorrente = isSheetTrue(row[5]);
+      const rawQtd = parseInt(row[6], 10);
+      const qtdRecorrencia = Number.isFinite(rawQtd) && rawQtd > 0 ? rawQtd : 0;
+      const rawFechamento = parseInt(row[7], 10);
+      const fechamento = Number.isFinite(rawFechamento) && rawFechamento >= 1 && rawFechamento <= 31 ? rawFechamento : 0;
+      const createdAt = String(row[9] || '').trim();
+      const updatedAt = String(row[10] || '').trim();
+      const createdBy = String(row[11] || '').trim();
       if (!parentUuid || (!desc && amount === 0)) continue;
       const item = {
         rowIndex: idx + 1,
@@ -618,6 +623,9 @@ async function loadCardExtractItems() {
         date,
         desc,
         amount,
+        recorrente,
+        qtdRecorrencia,
+        fechamento,
         createdAt,
         updatedAt,
         createdBy,
@@ -639,8 +647,11 @@ async function addCardExtractItemsBatch(items) {
   const createdBy = loggedEmail && loggedEmail !== 'Conectado' ? loggedEmail : '';
 
   const rows = items.map((it) => {
-    const uuid = crypto.randomUUID ? crypto.randomUUID() : `card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    return [uuid, it.parentUuid, it.date, it.desc, it.amount, 'TRUE', nowBr, nowBr, createdBy];
+    const uuid = it.uuid || (crypto.randomUUID ? crypto.randomUUID() : `card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+    const isRec = Boolean(it.recorrente);
+    const qtdVal = isRec ? (Number.isFinite(it.qtdRecorrencia) ? it.qtdRecorrencia : 0) : '';
+    const fechamentoVal = Number.isFinite(it.fechamento) && it.fechamento >= 1 && it.fechamento <= 31 ? it.fechamento : '';
+    return [uuid, it.parentUuid, it.date, it.desc, it.amount, isRec ? 'TRUE' : 'FALSE', qtdVal, fechamentoVal, 'TRUE', nowBr, nowBr, createdBy];
   });
 
   const hasDataRows = cardExtractLastRow >= 2;
@@ -671,7 +682,7 @@ async function addCardExtractItemsBatch(items) {
   }
 
   const endRow = targetRow + rows.length - 1;
-  const range = encodeURIComponent(`${cardExtractSheetName}!A${targetRow}:I${endRow}`);
+  const range = encodeURIComponent(`${cardExtractSheetName}!A${targetRow}:L${endRow}`);
   await sheetsFetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
     { method: 'PUT', body: JSON.stringify({ values: rows }) }
@@ -679,13 +690,15 @@ async function addCardExtractItemsBatch(items) {
   cardExtractLastRow = endRow + 1;
 }
 
-async function addCardExtractItem({ parentUuid, date, desc, amount }) {
-  return addCardExtractItemsBatch([{ parentUuid, date, desc, amount }]);
+async function addCardExtractItem({ uuid, parentUuid, date, desc, amount, recorrente = false, qtdRecorrencia = 0, fechamento = 0 }) {
+  return addCardExtractItemsBatch([{ uuid, parentUuid, date, desc, amount, recorrente, qtdRecorrencia, fechamento }]);
 }
 
-async function updateCardExtractItem(item, { date, desc, amount }) {
+async function updateCardExtractItem(item, { date, desc, amount, recorrente = false, qtdRecorrencia = 0, fechamento = 0 }) {
   await ensureCardExtractSheet();
   const nowBr = formatNowBr();
+  const qtdVal = recorrente ? (Number.isFinite(qtdRecorrencia) ? qtdRecorrencia : 0) : '';
+  const fechamentoVal = Number.isFinite(fechamento) && fechamento >= 1 && fechamento <= 31 ? fechamento : '';
   await sheetsFetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
     {
@@ -693,41 +706,44 @@ async function updateCardExtractItem(item, { date, desc, amount }) {
       body: JSON.stringify({
         valueInputOption: 'USER_ENTERED',
         data: [
-          { range: `${cardExtractSheetName}!C${item.rowIndex}:E${item.rowIndex}`, values: [[date, desc, amount]] },
-          { range: `${cardExtractSheetName}!H${item.rowIndex}`, values: [[nowBr]] },
+          { range: `${cardExtractSheetName}!C${item.rowIndex}:H${item.rowIndex}`, values: [[date, desc, amount, recorrente ? 'TRUE' : 'FALSE', qtdVal, fechamentoVal]] },
+          { range: `${cardExtractSheetName}!K${item.rowIndex}`, values: [[nowBr]] },
         ],
+      }),
+    }
+  );
+}
+
+async function deleteCardExtractItemsBatch(items) {
+  if (!Array.isArray(items) || items.length === 0) return;
+  await ensureCardExtractSheet();
+  const nowBr = formatNowBr();
+  const data = [];
+  for (const item of items) {
+    data.push(
+      { range: `${cardExtractSheetName}!I${item.rowIndex}`, values: [['FALSE']] },
+      { range: `${cardExtractSheetName}!K${item.rowIndex}`, values: [[nowBr]] }
+    );
+  }
+  await sheetsFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        valueInputOption: 'USER_ENTERED',
+        data,
       }),
     }
   );
 }
 
 async function deleteCardExtractItem(item) {
-  await ensureCardExtractSheet();
-  const nowBr = formatNowBr();
-  await sheetsFetch(
-    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
-    {
-      method: 'POST',
-      body: JSON.stringify({
-        valueInputOption: 'USER_ENTERED',
-        data: [
-          { range: `${cardExtractSheetName}!F${item.rowIndex}`, values: [['FALSE']] },
-          { range: `${cardExtractSheetName}!H${item.rowIndex}`, values: [[nowBr]] },
-        ],
-      }),
-    }
-  );
+  return deleteCardExtractItemsBatch([item]);
 }
 
 function computeParentValOrigFromExtract(tx, previousItems, nextItems) {
-  const prevSum = previousItems.reduce((s, it) => s + it.amount, 0);
   const nextSum = nextItems.reduce((s, it) => s + it.amount, 0);
-  const prevClamped = Math.max(0, Number(prevSum.toFixed(2)));
-  if (previousItems.length > 0 && Math.abs(tx.valOrig - prevClamped) < 0.01) {
-    return Math.max(0, Number(nextSum.toFixed(2)));
-  }
-  const legacyBase = Number((tx.valOrig - prevSum).toFixed(2));
-  return Math.max(0, Number((legacyBase + nextSum).toFixed(2)));
+  return Math.max(0, Number(nextSum.toFixed(2)));
 }
 
 async function updateParentValOrig(parentTx, newValOrig) {
@@ -834,6 +850,12 @@ async function loadTransactions(skipReplication = false) {
       }
     }
     await loadCardExtractItems();
+    if (!skipReplication) {
+      const cardReplicated = await replicateCardExtractRecurring(parsed);
+      if (cardReplicated) {
+        return loadTransactions(true);
+      }
+    }
     transactions.forEach((t) => {
       if (t.type !== 'Despesa' || !t.uuid) return;
       const children = cardItemsByParentUuid[t.uuid] || [];
@@ -1644,10 +1666,36 @@ function renderViewExtract(tx) {
     );
   const showExtract = isCreditCardCategory(tx.category) || childItems.length > 0;
   section.classList.toggle('hidden', !showExtract);
+  const closingWrap = document.getElementById('view-closing-day-wrap');
+  const closingInput = document.getElementById('view-extract-closing-day');
+  if (closingWrap) closingWrap.classList.toggle('hidden', !showExtract);
   if (!showExtract) return;
 
-  labelEl.textContent = childItems.length ? `Extrato do Cartão (${childItems.length})` : 'Extrato do Cartão';
   const canEdit = !isSettledStatus(tx.status);
+  if (closingInput) {
+    const currentClosing = childItems.find((i) => i.fechamento > 0)?.fechamento
+      || cardExtractItems.find((i) => {
+        const parent = transactions.find((t) => t.ativo && t.uuid === i.parentUuid);
+        return parent
+          && normalizeExtractDesc(parent.category) === normalizeExtractDesc(tx.category)
+          && normalizeExtractDesc(parent.desc) === normalizeExtractDesc(tx.desc)
+          && i.fechamento > 0;
+      })?.fechamento
+      || 0;
+    if (currentClosing > 0 && tx.anoMes) {
+      const [yStr, mStr] = tx.anoMes.split('-');
+      const y = parseInt(yStr, 10);
+      const m = parseInt(mStr, 10);
+      const maxDay = new Date(y, m, 0).getDate();
+      const clampedDay = Math.min(currentClosing, maxDay);
+      closingInput.value = `${y}-${String(m).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+    } else {
+      closingInput.value = '';
+    }
+    closingInput.disabled = !canEdit;
+  }
+
+  labelEl.textContent = childItems.length ? `Extrato do Cartão (${childItems.length})` : 'Extrato do Cartão';
   if (addBtn) addBtn.classList.toggle('hidden', !canEdit);
   if (formEl && !canEdit) formEl.classList.add('hidden');
 
@@ -1686,6 +1734,8 @@ function renderViewExtract(tx) {
         const dateInput = document.getElementById('view-extract-date');
         const amountInput = document.getElementById('view-extract-amount');
         const descInput = document.getElementById('view-extract-desc');
+        const recurringInput = document.getElementById('view-extract-recurring');
+        const installmentsInput = document.getElementById('view-extract-installments');
         if (!formEl || !editRowInput || !dateInput || !amountInput || !descInput) return;
         editRowInput.value = String(item.rowIndex);
         if (typeSelect) typeSelect.value = item.amount < 0 ? 'Entrada' : 'Saida';
@@ -1693,6 +1743,11 @@ function renderViewExtract(tx) {
         const absAmt = Math.abs(item.amount);
         amountInput.value = absAmt ? absAmt.toFixed(2).replace('.', ',') : '';
         descInput.value = item.desc || '';
+        if (recurringInput) recurringInput.checked = Boolean(item.recorrente);
+        if (installmentsInput) {
+          installmentsInput.value = item.recorrente && item.qtdRecorrencia > 0 ? String(item.qtdRecorrencia) : '';
+          installmentsInput.classList.toggle('hidden', !item.recorrente);
+        }
         formEl.classList.remove('hidden');
         descInput.focus();
       });
@@ -1700,12 +1755,30 @@ function renderViewExtract(tx) {
       li.querySelector('[data-extract-action="delete"]')?.addEventListener('click', async () => {
         const confirmed = await askDeleteConfirmation();
         if (!confirmed) return;
-        setStatus('Removendo item do extrato...');
+        const isSeriesItem = Boolean(item.uuid && (item.recorrente || item.qtdRecorrencia > 0));
+        const itemsToDelete = isSeriesItem
+          ? cardExtractItems.filter((i) => i.uuid === item.uuid)
+          : [item];
+        const deleteRowSet = new Set(itemsToDelete.map((i) => i.rowIndex));
+
+        setStatus(
+          itemsToDelete.length > 1
+            ? `Removendo ${itemsToDelete.length} lançamentos da série...`
+            : 'Removendo item do extrato...'
+        );
         try {
-          await deleteCardExtractItem(item);
-          const nextItems = childItems.filter((i) => i.rowIndex !== item.rowIndex);
-          const newValOrig = computeParentValOrigFromExtract(tx, childItems, nextItems);
-          await updateParentValOrig(tx, newValOrig);
+          await deleteCardExtractItemsBatch(itemsToDelete);
+
+          const affectedParentUuids = new Set(itemsToDelete.map((i) => i.parentUuid).filter(Boolean));
+          for (const pUuid of affectedParentUuids) {
+            const parentTx = transactions.find((t) => t.ativo && t.uuid === pUuid);
+            if (!parentTx) continue;
+            const prevParentItems = cardItemsByParentUuid[pUuid] || [];
+            const nextParentItems = prevParentItems.filter((i) => !deleteRowSet.has(i.rowIndex));
+            const newValOrig = computeParentValOrigFromExtract(parentTx, prevParentItems, nextParentItems);
+            await updateParentValOrig(parentTx, newValOrig);
+          }
+
           await loadTransactions(true);
           const updatedTx = transactions.find((t) => t.uuid === tx.uuid || t.rowIndex === tx.rowIndex);
           if (updatedTx) viewTransaction(updatedTx);
@@ -1790,6 +1863,79 @@ if (viewModalEl && viewCloseBtn) {
 const viewExtractAddBtn = document.getElementById('view-extract-add-btn');
 const viewExtractForm = document.getElementById('view-extract-form');
 const viewExtractCancelBtn = document.getElementById('view-extract-cancel-btn');
+const viewExtractRecurring = document.getElementById('view-extract-recurring');
+const viewExtractInstallments = document.getElementById('view-extract-installments');
+
+function getClosingDayFromInput() {
+  const iso = document.getElementById('view-extract-closing-day')?.value || '';
+  if (!iso) return 0;
+  const parts = iso.split('-');
+  const day = parts.length === 3 ? parseInt(parts[2], 10) : parseInt(iso, 10);
+  return Number.isFinite(day) && day >= 1 && day <= 31 ? day : 0;
+}
+
+const viewExtractClosingDay = document.getElementById('view-extract-closing-day');
+if (viewExtractClosingDay) {
+  viewExtractClosingDay.addEventListener('change', async () => {
+    if (!activeViewTx) return;
+    const fechamento = getClosingDayFromInput();
+    const fechamentoCell = fechamento > 0 ? fechamento : '';
+
+    const targetInvoiceUuids = new Set(
+      transactions
+        .filter(
+          (t) =>
+            t.ativo &&
+            normalizeExtractDesc(t.category) === normalizeExtractDesc(activeViewTx.category) &&
+            normalizeExtractDesc(t.desc) === normalizeExtractDesc(activeViewTx.desc) &&
+            t.anoMes >= activeViewTx.anoMes &&
+            t.uuid
+        )
+        .map((t) => t.uuid)
+    );
+    const itemsToUpdate = cardExtractItems.filter((i) => targetInvoiceUuids.has(i.parentUuid));
+    if (itemsToUpdate.length === 0) {
+      setStatus(fechamento > 0 ? `Dia de fechamento ${fechamento} definido para os próximos lançamentos.` : 'Dia de fechamento limpo.');
+      return;
+    }
+
+    setStatus('Atualizando dia de fechamento nas faturas...');
+    try {
+      await ensureCardExtractSheet();
+      const nowBr = formatNowBr();
+      const data = [];
+      for (const item of itemsToUpdate) {
+        data.push(
+          { range: `${cardExtractSheetName}!H${item.rowIndex}`, values: [[fechamentoCell]] },
+          { range: `${cardExtractSheetName}!K${item.rowIndex}`, values: [[nowBr]] }
+        );
+        item.fechamento = fechamento;
+      }
+      await sheetsFetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data }),
+        }
+      );
+      setStatus(
+        fechamento > 0
+          ? `Fechamento dia ${fechamento} salvo em ${itemsToUpdate.length} item(ns) da fatura atual e próximas.`
+          : `Dia de fechamento removido de ${itemsToUpdate.length} item(ns).`
+      );
+    } catch (err) {
+      setStatus(`Erro ao salvar dia de fechamento: ${err.message}`);
+    }
+  });
+}
+
+if (viewExtractRecurring && viewExtractInstallments) {
+  viewExtractRecurring.addEventListener('change', () => {
+    const showInstallments = viewExtractRecurring.checked;
+    viewExtractInstallments.classList.toggle('hidden', !showInstallments);
+    if (!showInstallments) viewExtractInstallments.value = '';
+  });
+}
 
 if (viewExtractAddBtn && viewExtractForm) {
   viewExtractAddBtn.addEventListener('click', () => {
@@ -1799,6 +1945,11 @@ if (viewExtractAddBtn && viewExtractForm) {
     document.getElementById('view-extract-date').value = getLocalIsoDate();
     document.getElementById('view-extract-amount').value = '';
     document.getElementById('view-extract-desc').value = '';
+    if (viewExtractRecurring) viewExtractRecurring.checked = false;
+    if (viewExtractInstallments) {
+      viewExtractInstallments.value = '';
+      viewExtractInstallments.classList.add('hidden');
+    }
     viewExtractForm.classList.remove('hidden');
     document.getElementById('view-extract-desc').focus();
   });
@@ -1828,25 +1979,125 @@ if (viewExtractForm) {
 
     const signedAmount = itemType === 'Entrada' ? -Math.abs(rawAmount) : Math.abs(rawAmount);
     const brDate = toBrDate(isoDate);
+    const isRecurring = Boolean(document.getElementById('view-extract-recurring')?.checked);
+    const rawInstallments = parseInt(document.getElementById('view-extract-installments')?.value || '', 10);
+    const fechamento = getClosingDayFromInput();
+    const qtdRecorrencia = isRecurring && Number.isFinite(rawInstallments) && rawInstallments >= 2
+      ? Math.min(rawInstallments, 120)
+      : 0;
+    const totalInstallments = !editRowVal && qtdRecorrencia >= 2 ? qtdRecorrencia : 1;
+
     viewExtractForm.classList.add('hidden');
-    setStatus('Salvando item no extrato...');
+    setStatus(totalInstallments > 1 ? `Lançando ${totalInstallments} parcelas...` : 'Salvando item no extrato...');
     try {
       const childList = (tx.uuid && cardItemsByParentUuid[tx.uuid]) || [];
       let nextItems = childList;
       if (editRowVal) {
         const targetItem = childList.find((i) => String(i.rowIndex) === editRowVal);
         if (targetItem) {
-          await updateCardExtractItem(targetItem, { date: brDate, desc, amount: signedAmount });
-          nextItems = childList.map((i) =>
-            i.rowIndex === targetItem.rowIndex ? { ...i, date: brDate, desc, amount: signedAmount } : i
-          );
+          const cleanBaseDesc = String(desc || '').replace(/\s*\(\d+\/\d+\)\s*$/, '').trim();
+          const hasInstallmentSuffix = /\(\d+\/\d+\)/.test(desc);
+          const purchaseAnoMes = brDateToAnoMes(brDate, tx.anoMes);
+          const purchaseDay = parseInt(String(brDate || '').split('/')[0], 10) || 1;
+          const shiftedForClosing = signedAmount > 0 && fechamento > 0 && purchaseDay >= fechamento;
+          const firstInvoiceAnoMes = shiftedForClosing ? getNextAnoMes(purchaseAnoMes) : purchaseAnoMes;
+
+          if (isRecurring && qtdRecorrencia >= 2 && firstInvoiceAnoMes !== tx.anoMes) {
+            // A 1ª parcela pertence a outro mês (ex: compra de novembro editada dentro da fatura de dezembro):
+            // remove o item da fatura atual e recria a série a partir de firstInvoiceAnoMes
+            await deleteCardExtractItemsBatch([targetItem]);
+            const remainingInCurrent = childList.filter((i) => i.rowIndex !== targetItem.rowIndex);
+            const newCurrentVal = computeParentValOrigFromExtract(tx, childList, remainingInCurrent);
+            await updateParentValOrig(tx, newCurrentVal);
+
+            // Atualiza em memória para que createInstallmentCardExtractItems calcule o saldo da fatura atual sem o item removido
+            if (tx.uuid) {
+              cardItemsByParentUuid[tx.uuid] = remainingInCurrent;
+            }
+            cardExtractItems = cardExtractItems.filter((i) => i.rowIndex !== targetItem.rowIndex);
+
+            await createInstallmentCardExtractItems(tx, {
+              brDate,
+              desc: cleanBaseDesc,
+              amount: signedAmount,
+              totalInstallments: qtdRecorrencia,
+              fechamento,
+              existingUuid: targetItem.uuid || null,
+              skipFirst: false,
+            });
+          } else {
+            const editedDesc = isRecurring && qtdRecorrencia >= 2 && !hasInstallmentSuffix
+              ? `${cleanBaseDesc} (1/${qtdRecorrencia})`
+              : desc;
+
+            await updateCardExtractItem(targetItem, {
+              date: brDate,
+              desc: editedDesc,
+              amount: signedAmount,
+              recorrente: isRecurring,
+              qtdRecorrencia,
+              fechamento,
+            });
+            nextItems = childList.map((i) =>
+              i.rowIndex === targetItem.rowIndex
+                ? { ...i, date: brDate, desc: editedDesc, amount: signedAmount, recorrente: isRecurring, qtdRecorrencia, fechamento }
+                : i
+            );
+            const newValOrig = computeParentValOrigFromExtract(tx, childList, nextItems);
+            await updateParentValOrig(tx, newValOrig);
+
+            if (isRecurring && qtdRecorrencia >= 2) {
+              await createInstallmentCardExtractItems(tx, {
+                brDate,
+                desc: cleanBaseDesc,
+                amount: signedAmount,
+                totalInstallments: qtdRecorrencia,
+                fechamento,
+                existingUuid: targetItem.uuid || null,
+                skipFirst: true,
+              });
+            }
+          }
+        } else {
+          const newValOrig = computeParentValOrigFromExtract(tx, childList, nextItems);
+          await updateParentValOrig(tx, newValOrig);
         }
+      } else if (totalInstallments > 1) {
+        await createInstallmentCardExtractItems(tx, {
+          brDate,
+          desc,
+          amount: signedAmount,
+          totalInstallments,
+          fechamento,
+        });
       } else {
-        await addCardExtractItem({ parentUuid: tx.uuid, date: brDate, desc, amount: signedAmount });
-        nextItems = [...childList, { date: brDate, desc, amount: signedAmount }];
+        const itemAnoMes = brDateToAnoMes(brDate, tx.anoMes);
+        const purchaseDay = parseInt(String(brDate || '').split('/')[0], 10) || 1;
+        const shiftedForClosing = signedAmount > 0 && fechamento > 0 && purchaseDay >= fechamento;
+        const targetAnoMes = shiftedForClosing ? getNextAnoMes(itemAnoMes) : itemAnoMes;
+
+        let targetInvoice = targetAnoMes === tx.anoMes
+          ? tx
+          : findCardInvoiceForMonth(transactions, tx, targetAnoMes);
+        if (!targetInvoice) {
+          targetInvoice = await createNextCardInvoice(tx, targetAnoMes);
+          transactions.push(targetInvoice);
+        }
+
+        const prevTargetItems = (targetInvoice.uuid && cardItemsByParentUuid[targetInvoice.uuid]) || [];
+        await addCardExtractItem({
+          parentUuid: targetInvoice.uuid,
+          date: brDate,
+          desc,
+          amount: signedAmount,
+          recorrente: isRecurring,
+          qtdRecorrencia: isRecurring ? 0 : '',
+          fechamento,
+        });
+        const nextTargetItems = [...prevTargetItems, { date: brDate, desc, amount: signedAmount, recorrente: isRecurring, qtdRecorrencia: 0, fechamento }];
+        const newValOrig = computeParentValOrigFromExtract(targetInvoice, prevTargetItems, nextTargetItems);
+        await updateParentValOrig(targetInvoice, newValOrig);
       }
-      const newValOrig = computeParentValOrigFromExtract(tx, childList, nextItems);
-      await updateParentValOrig(tx, newValOrig);
       await loadTransactions(true);
       const updatedTx = transactions.find((t) => t.uuid === tx.uuid || t.rowIndex === tx.rowIndex);
       if (updatedTx) viewTransaction(updatedTx);
@@ -2224,4 +2475,331 @@ if (userMenuTrigger && userMenu) {
   document.addEventListener('click', () => {
     userMenu.classList.add('hidden');
   });
+}
+
+function getNextAnoMes(anoMes) {
+  const [yStr, mStr] = String(anoMes || '').split('-');
+  const y = parseInt(yStr, 10);
+  const m = parseInt(mStr, 10);
+  if (!y || !m) {
+    const now = new Date();
+    const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
+    return `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}`;
+  }
+  const nextMonth = m === 12 ? 1 : m + 1;
+  const nextYear = m === 12 ? y + 1 : y;
+  return `${nextYear}-${String(nextMonth).padStart(2, '0')}`;
+}
+
+function shiftBrDateByOneMonth(brDate, targetAnoMes) {
+  const [tYearStr, tMonthStr] = targetAnoMes.split('-');
+  const tYear = parseInt(tYearStr, 10);
+  const tMonth = parseInt(tMonthStr, 10);
+  const maxDay = new Date(tYear, tMonth, 0).getDate();
+  const origDay = parseInt(String(brDate || '').split('/')[0], 10) || 1;
+  const day = Math.min(Math.max(origDay, 1), maxDay);
+  return `${String(day).padStart(2, '0')}/${String(tMonth).padStart(2, '0')}/${tYear}`;
+}
+
+function parseInstallmentInfo(desc) {
+  const text = String(desc || '');
+  const match = text.match(/(\d{1,2})\s*\/\s*(\d{1,2})/);
+  if (!match) return null;
+  const current = parseInt(match[1], 10);
+  const total = parseInt(match[2], 10);
+  if (!total || current <= 0 || total < 2 || current > total) return null;
+  if (current === total) {
+    return { isInstallment: true, isLast: true, nextDesc: text };
+  }
+  const nextNum = String(current + 1).padStart(match[1].length, '0');
+  const nextDesc = text.replace(match[0], `${nextNum}/${match[2]}`);
+  return { isInstallment: true, isLast: false, nextDesc };
+}
+
+async function createNextCardInvoice(sourceTx, targetAnoMes) {
+  const brDate = shiftBrDateByOneMonth(sourceTx.date, targetAnoMes);
+  const day = parseInt(brDate.split('/')[0], 10) || 1;
+  const ciclo = day <= 15 ? 'Dia 15' : 'Dia 30';
+  const uuid = crypto.randomUUID ? crypto.randomUUID() : `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+  const nowBr = formatNowBr();
+  const loggedEmail = localStorage.getItem(STORAGE_EMAIL_KEY) || '';
+  const createdBy = loggedEmail && loggedEmail !== 'Conectado' ? loggedEmail : '';
+  const tipoPlanilha = sourceTx.type === 'Receita' ? 'Entrada' : 'Saída';
+
+  const lastRow = transactions.length
+    ? Math.max(...transactions.map((t) => t.rowIndex))
+    : 2;
+
+  await sheetsFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        requests: [
+          {
+            insertDimension: {
+              range: {
+                sheetId: SHEET_GID,
+                dimension: 'ROWS',
+                startIndex: lastRow - 1,
+                endIndex: lastRow,
+              },
+              inheritFromBefore: true,
+            },
+          },
+        ],
+      }),
+    }
+  );
+
+  // Ajusta o rowIndex em memória das linhas que foram empurradas para baixo pelo insertDimension
+  for (const t of transactions) {
+    if (t.rowIndex >= lastRow) {
+      t.rowIndex += 1;
+    }
+  }
+
+  const values = [[
+    uuid,
+    brDate,
+    targetAnoMes,
+    ciclo,
+    tipoPlanilha,
+    sourceTx.category,
+    sourceTx.desc,
+    0,
+    '',
+    '',
+    'Pendente',
+    '',
+    'FALSE',
+    '',
+    sourceTx.recorrencia ? 'TRUE' : 'FALSE',
+    'TRUE',
+    nowBr,
+    nowBr,
+    createdBy,
+  ]];
+
+  const range = encodeURIComponent(`${SHEET_NAME}!A${lastRow}:S${lastRow}`);
+  await sheetsFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
+    { method: 'PUT', body: JSON.stringify({ values }) }
+  );
+
+  return {
+    rowIndex: lastRow,
+    uuid,
+    anoMes: targetAnoMes,
+    ciclo,
+    date: brDate,
+    type: sourceTx.type,
+    category: sourceTx.category,
+    desc: sourceTx.desc,
+    valOrig: 0,
+    valFinal: 0,
+    status: 'Pendente',
+  };
+}
+
+function findCardInvoiceForMonth(allTransactions, sourceTx, targetAnoMes) {
+  const targetCat = normalizeExtractDesc(sourceTx.category);
+  const targetDesc = normalizeExtractDesc(sourceTx.desc);
+  return (
+    allTransactions.find(
+      (t) =>
+        t.ativo &&
+        t.anoMes === targetAnoMes &&
+        normalizeExtractDesc(t.category) === targetCat &&
+        normalizeExtractDesc(t.desc) === targetDesc
+    ) || null
+  );
+}
+
+function normalizeExtractDesc(desc) {
+  return String(desc || '').trim().toLowerCase();
+}
+
+function hasExtractItemInInvoice(invoiceTx, desc) {
+  if (!invoiceTx || !invoiceTx.uuid) return false;
+  const targetDesc = normalizeExtractDesc(desc);
+  const items = cardItemsByParentUuid[invoiceTx.uuid] || [];
+  return items.some((it) => normalizeExtractDesc(it.desc) === targetDesc);
+}
+
+function incrementInstallmentDesc(desc) {
+  const text = String(desc || '');
+  const match = text.match(/(\d{1,2})\s*\/\s*(\d{1,2})/);
+  if (!match) return text;
+  const current = parseInt(match[1], 10);
+  const total = parseInt(match[2], 10);
+  if (!total || current <= 0 || current >= total) return text;
+  const nextNum = String(current + 1).padStart(match[1].length, '0');
+  return text.replace(match[0], `${nextNum}/${match[2]}`);
+}
+
+function brDateToAnoMes(brDate, fallbackAnoMes) {
+  const parts = String(brDate || '').split('/');
+  if (parts.length === 3) {
+    const m = parseInt(parts[1], 10);
+    const y = parseInt(parts[2], 10);
+    if (y > 0 && m >= 1 && m <= 12) {
+      return `${y}-${String(m).padStart(2, '0')}`;
+    }
+  }
+  return fallbackAnoMes;
+}
+
+async function createInstallmentCardExtractItems(sourceTx, { brDate, desc, amount, totalInstallments, fechamento = 0, existingUuid = null, skipFirst = false }) {
+  const cleanBaseDesc = String(desc || '').replace(/\s*\(\d+\/\d+\)\s*$/, '').trim();
+  const seriesUuid = existingUuid || (crypto.randomUUID
+    ? crypto.randomUUID()
+    : `card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`);
+  const purchaseAnoMes = brDateToAnoMes(brDate, sourceTx.anoMes);
+  const purchaseDay = parseInt(String(brDate || '').split('/')[0], 10) || 1;
+  const shiftedForClosing = amount > 0 && fechamento > 0 && purchaseDay >= fechamento;
+  let invoiceAnoMes = skipFirst
+    ? getNextAnoMes(sourceTx.anoMes)
+    : (shiftedForClosing ? getNextAnoMes(purchaseAnoMes) : purchaseAnoMes);
+  let displayAnoMes = skipFirst ? getNextAnoMes(purchaseAnoMes) : purchaseAnoMes;
+  const itemsToInsert = [];
+  const affectedInvoices = new Map();
+
+  for (let i = 1; i <= totalInstallments; i++) {
+    if (skipFirst && i === 1) {
+      continue;
+    }
+    const isLastInstallment = i === totalInstallments;
+    const installmentDesc = `${cleanBaseDesc} (${i}/${totalInstallments})`;
+    const itemDate = i === 1 ? brDate : shiftBrDateByOneMonth(brDate, displayAnoMes);
+
+    let targetInvoice = invoiceAnoMes === sourceTx.anoMes
+      ? sourceTx
+      : findCardInvoiceForMonth(transactions, sourceTx, invoiceAnoMes);
+
+    if (!targetInvoice) {
+      targetInvoice = await createNextCardInvoice(sourceTx, invoiceAnoMes);
+      transactions.push(targetInvoice);
+    }
+
+    if (!hasExtractItemInInvoice(targetInvoice, installmentDesc)) {
+      itemsToInsert.push({
+        uuid: seriesUuid,
+        parentUuid: targetInvoice.uuid,
+        date: itemDate,
+        desc: installmentDesc,
+        amount,
+        recorrente: !isLastInstallment,
+        qtdRecorrencia: totalInstallments,
+        fechamento,
+      });
+
+      const prevList = affectedInvoices.get(targetInvoice.uuid)?.prevList || (cardItemsByParentUuid[targetInvoice.uuid] || []);
+      const entry = affectedInvoices.get(targetInvoice.uuid) || { invoice: targetInvoice, prevList, added: [] };
+      entry.added.push({ date: itemDate, desc: installmentDesc, amount });
+      affectedInvoices.set(targetInvoice.uuid, entry);
+    }
+
+    invoiceAnoMes = getNextAnoMes(invoiceAnoMes);
+    displayAnoMes = getNextAnoMes(displayAnoMes);
+  }
+
+  if (itemsToInsert.length > 0) {
+    await addCardExtractItemsBatch(itemsToInsert);
+    for (const { invoice, prevList, added } of affectedInvoices.values()) {
+      const nextList = [...prevList, ...added];
+      const newValOrig = computeParentValOrigFromExtract(invoice, prevList, nextList);
+      await updateParentValOrig(invoice, newValOrig);
+    }
+  }
+}
+
+async function replicateCardExtractRecurring(allTransactions) {
+  const now = new Date();
+  const targetAnoMes = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+
+  const txByUuid = new Map();
+  for (const tx of allTransactions) {
+    if (tx.ativo && tx.uuid) txByUuid.set(tx.uuid, tx);
+  }
+
+  // Conta quantos itens ativos existem por UUID para controlar limite de Qtd_Recorrencia
+  const countByItemUuid = new Map();
+  for (const item of cardExtractItems) {
+    if (!item.uuid) continue;
+    countByItemUuid.set(item.uuid, (countByItemUuid.get(item.uuid) || 0) + 1);
+  }
+
+  // Agrupa itens recorrentes por (categoria da fatura + UUID ou descrição) pegando o mais recente anterior ao mês atual
+  const recurringByKey = new Map();
+  for (const item of cardExtractItems) {
+    if (!item.recorrente) continue;
+    const parentTx = txByUuid.get(item.parentUuid);
+    if (!parentTx || parentTx.anoMes >= targetAnoMes) continue;
+
+    if (item.qtdRecorrencia > 0 && item.uuid) {
+      const currentCount = countByItemUuid.get(item.uuid) || 1;
+      if (currentCount >= item.qtdRecorrencia) continue;
+    }
+
+    const cardKey = `${normalizeExtractDesc(parentTx.category)}|${normalizeExtractDesc(parentTx.desc)}`;
+    const key = item.uuid
+      ? `${cardKey}|uuid:${item.uuid}`
+      : `${cardKey}|desc:${normalizeExtractDesc(item.desc)}`;
+    const existing = recurringByKey.get(key);
+    if (!existing || parentTx.anoMes >= existing.parentTx.anoMes) {
+      recurringByKey.set(key, { item, parentTx });
+    }
+  }
+
+  if (recurringByKey.size === 0) return false;
+
+  const itemsToInsert = [];
+  const affectedInvoices = new Map();
+
+  for (const { item, parentTx } of recurringByKey.values()) {
+    const nextDesc = item.qtdRecorrencia > 0 ? incrementInstallmentDesc(item.desc) : item.desc;
+    let targetInvoice = findCardInvoiceForMonth(allTransactions, parentTx, targetAnoMes);
+
+    // Verifica se já existe item com mesma descrição na fatura do mês atual (pesquisa por descrição + categoria)
+    if (targetInvoice && (hasExtractItemInInvoice(targetInvoice, nextDesc) || hasExtractItemInInvoice(targetInvoice, item.desc))) {
+      continue;
+    }
+
+    if (!targetInvoice) {
+      targetInvoice = await createNextCardInvoice(parentTx, targetAnoMes);
+      allTransactions.push(targetInvoice);
+      if (targetInvoice.uuid) txByUuid.set(targetInvoice.uuid, targetInvoice);
+    }
+
+    const nextDate = shiftBrDateByOneMonth(item.date, targetAnoMes);
+    const currentCount = item.uuid ? (countByItemUuid.get(item.uuid) || 1) : 1;
+    const isLastAfterInsert = item.qtdRecorrencia > 0 && (currentCount + 1 >= item.qtdRecorrencia);
+    itemsToInsert.push({
+      uuid: item.uuid || undefined,
+      parentUuid: targetInvoice.uuid,
+      date: nextDate,
+      desc: nextDesc,
+      amount: item.amount,
+      recorrente: !isLastAfterInsert,
+      qtdRecorrencia: item.qtdRecorrencia,
+      fechamento: item.fechamento || 0,
+    });
+
+    const prevList = affectedInvoices.get(targetInvoice.uuid)?.prevList || (cardItemsByParentUuid[targetInvoice.uuid] || []);
+    const entry = affectedInvoices.get(targetInvoice.uuid) || { invoice: targetInvoice, prevList, added: [] };
+    entry.added.push({ date: nextDate, desc: nextDesc, amount: item.amount });
+    affectedInvoices.set(targetInvoice.uuid, entry);
+  }
+
+  if (itemsToInsert.length === 0) return false;
+
+  setStatus(`Replicando ${itemsToInsert.length} item(ns) recorrente(s) do cartão...`);
+  await addCardExtractItemsBatch(itemsToInsert);
+  for (const { invoice, prevList, added } of affectedInvoices.values()) {
+    const nextList = [...prevList, ...added];
+    const newValOrig = computeParentValOrigFromExtract(invoice, prevList, nextList);
+    await updateParentValOrig(invoice, newValOrig);
+  }
+  return true;
 }
