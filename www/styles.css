@@ -1814,20 +1814,78 @@ textarea:focus-visible {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
-  min-width: 140px;
+  min-width: 210px;
+  width: max-content;
   background: var(--surface);
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
   padding: 6px;
   box-shadow: var(--shadow-lg);
   z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  transform-origin: top left;
+  animation: userMenuIn 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes userMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .user-menu-item {
   width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
   text-align: left;
-  padding: 8px 12px;
-  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  border: none;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 0.9rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.user-menu-item:hover,
+.user-menu-item:active {
+  background: var(--surface-2);
+}
+
+.user-menu-item svg {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+
+.user-menu-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 4px 6px;
+}
+
+.user-menu-item-danger {
+  color: var(--expense);
+}
+
+.user-menu-item-danger svg {
+  color: var(--expense);
+}
+
+.user-menu-item-danger:hover,
+.user-menu-item-danger:active {
+  background: rgba(239, 68, 68, 0.12);
 }
 
 .avatar {

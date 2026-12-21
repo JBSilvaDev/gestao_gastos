@@ -11,7 +11,7 @@
       document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
     })();
   </script>
-  <link rel="stylesheet" href="styles.css?v=26" />
+  <link rel="stylesheet" href="styles.css?v=27" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
@@ -39,10 +39,30 @@
       <div id="user-menu-trigger" class="topbar-user" title="Menu do usuário">
         <div class="avatar">👤</div>
         <span id="user-email" class="user-email"></span>
-        <div id="user-menu" class="user-menu hidden">
-          <button id="btn-add-apikey" class="btn-ghost user-menu-item" type="button">Incluir Chave de API</button>
-          <button id="btn-about" class="btn-ghost user-menu-item" type="button">Sobre</button>
-          <button id="btn-logout" class="btn-ghost user-menu-item" type="button">Sair</button>
+        <div id="user-menu" class="user-menu hidden" role="menu">
+          <button id="btn-add-apikey" class="user-menu-item" type="button" role="menuitem">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
+            </svg>
+            <span>Incluir Chave de API</span>
+          </button>
+          <button id="btn-about" class="user-menu-item" type="button" role="menuitem">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="10"/>
+              <line x1="12" y1="16" x2="12" y2="12"/>
+              <line x1="12" y1="8" x2="12.01" y2="8"/>
+            </svg>
+            <span>Sobre</span>
+          </button>
+          <div class="user-menu-divider" role="separator"></div>
+          <button id="btn-logout" class="user-menu-item user-menu-item-danger" type="button" role="menuitem">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/>
+              <polyline points="16 17 21 12 16 7"/>
+              <line x1="21" y1="12" x2="9" y2="12"/>
+            </svg>
+            <span>Sair</span>
+          </button>
         </div>
       </div>
       <div class="period-dropdown">
