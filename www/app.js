@@ -2473,26 +2473,49 @@ navButtons.forEach((btn) => {
 
 const btnBiometricLogin = document.getElementById('btn-biometric-login');
 
-async function unlockWithBiometrics() {
+function getBiometricPlugin() {
+  const plugins = window.Capacitor?.Plugins;
+  if (!plugins) return null;
+  return plugins.BiometricAuthNative || plugins.BiometricAuth || null;
+}
+
+async function promptBiometricAuth(plugin) {
+  const options = {
+    reason: 'Desbloqueie para acessar o Gestão de Gastos',
+    cancelTitle: 'Cancelar',
+    allowDeviceCredential: true,
+    androidTitle: 'Gestão de Gastos',
+    androidSubtitle: 'Confirme sua digital para continuar',
+  };
+  if (typeof plugin.internalAuthenticate === 'function') {
+    return plugin.internalAuthenticate(options);
+  }
+  return plugin.authenticate(options);
+}
+
+async function unlockWithBiometrics(isManualClick = false) {
   clearLoginError();
   const savedToken = localStorage.getItem(STORAGE_TOKEN_KEY);
   const expiresAt = Number(localStorage.getItem(STORAGE_EXPIRES_KEY) || 0);
   const hasValidToken = Boolean(savedToken && Date.now() < expiresAt);
-  const BiometricAuth = window.Capacitor?.Plugins?.BiometricAuth;
+  const BiometricAuth = getBiometricPlugin();
 
   if (window.Capacitor?.isNativePlatform?.() && BiometricAuth) {
     try {
       const info = await BiometricAuth.checkBiometry();
-      if (info?.isAvailable) {
-        await BiometricAuth.authenticate({
-          reason: 'Desbloqueie para acessar o Gestão de Gastos',
-          allowDeviceCredential: true,
-        });
+      if (info?.isAvailable || info?.deviceIsSecure) {
+        await promptBiometricAuth(BiometricAuth);
+      } else if (isManualClick) {
+        showLoginError('Biometria indisponível neste aparelho. Entre com o Google.');
+        return;
       }
     } catch (err) {
       showLoginError('Autenticação biométrica cancelada. Tente novamente ou entre com o Google.');
       return;
     }
+  } else if (isManualClick) {
+    showLoginError('Plugin de biometria não encontrado. Entre com o Google.');
+    return;
   }
 
   if (hasValidToken) {
@@ -2520,7 +2543,7 @@ async function unlockWithBiometrics() {
 
 if (btnBiometricLogin) {
   btnBiometricLogin.addEventListener('click', () => {
-    unlockWithBiometrics();
+    unlockWithBiometrics(true);
   });
 }
 
@@ -2533,17 +2556,18 @@ window.addEventListener('load', async () => {
   const expiresAt = Number(localStorage.getItem(STORAGE_EXPIRES_KEY) || 0);
   const savedEmail = localStorage.getItem(STORAGE_EMAIL_KEY);
   const hasValidToken = Boolean(savedToken && Date.now() < expiresAt);
+  const BiometricAuth = getBiometricPlugin();
 
   if (window.Capacitor?.isNativePlatform?.() && (hasValidToken || savedEmail)) {
-    if (btnBiometricLogin && window.Capacitor?.Plugins?.BiometricAuth) {
+    if (btnBiometricLogin && BiometricAuth) {
       btnBiometricLogin.classList.remove('hidden');
     }
-    await unlockWithBiometrics();
+    await unlockWithBiometrics(false);
     return;
   }
 
   if (hasValidToken) {
-    await unlockWithBiometrics();
+    await unlockWithBiometrics(false);
   }
 });
 
