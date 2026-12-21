@@ -1,6 +1,6 @@
 # Documentação Técnica — Gestão de Gastos
 
-Aplicativo mobile de gestão de gastos desenvolvido com **Capacitor** (`@capacitor/core` e `@capacitor/android` v9.2.0), HTML5, JavaScript (ES6+), CSS3 e **Chart.js** no frontend, integrado com a **API v4 do Google Sheets** como banco de dados em nuvem.
+Aplicativo mobile de gestão de gastos desenvolvido com **Capacitor** (`@capacitor/core` e `@capacitor/android` v9.2.0, `@aparajita/capacitor-biometric-auth` v10.0.0, `@capgo/capacitor-social-login` v7.5.0), HTML5, JavaScript (ES6+), CSS3 e **Chart.js** no frontend, integrado com a **API v4 do Google Sheets** como banco de dados em nuvem.
 
 ---
 
@@ -115,7 +115,7 @@ Criada automaticamente pelo app (`ensureCardExtractSheet`) na primeira gravaçã
   - **Notificações de Conclusão:** Dispara `Notification` do navegador/sistema (`notifyActionFinished`) ao concluir ações na planilha.
   - **Entrada de Áudio:** Suporte a captura de voz via microfone (`MediaRecorder`) para envio de áudio e comandos por voz.
 - **Execução de Ações Estruturadas (`executeAiActions`):**
-  - `insert`: adiciona novos lançamentos na planilha respeitando a inserção via `insertDimension`.
+  - `insert`: adiciona novos lançamentos na planilha respeitando a inserção via `insertDimension`, com suporte a recorrência, parcelamento, dia de fechamento e cálculo real da fatura.
   - `add_to_existing`: soma `addAmount` ao `Valor_Original` (Coluna H) de uma fatura/despesa pendente existente e registra um item filho na aba `Extrato_Cartao` via `addCardExtractItem` (mantendo `Observação` do pai limpa). Caso o usuário não informe o cartão, o prompt instrui o modelo a perguntar antes de agir.
   - `update`: atualiza colunas de lançamentos existentes com base no `rowIndex`.
   - `deactivate`: realiza exclusão lógica alterando `Ativo` para `FALSE`.
@@ -135,7 +135,7 @@ Criada automaticamente pelo app (`ensureCardExtractSheet`) na primeira gravaçã
 - A linha de origem tem a coluna `Recorrencia` atualizada para `FALSE` para evitar duplicações.
 
 ### 💳 Quitação, Reversão, Exclusão e Acúmulo em Cartão (`informPayment`, `revertPayment`, `deleteTransaction`, `saveTransaction`)
-- **Gastos no Cartão de Crédito (Pai + Extrato de Itens Filhos):** Ao marcar **Gasto no Cartão de Crédito** no formulário de despesa (`www/index.html` / `www/app.js`), `populateCardItems` lista apenas os itens pendentes (não pagos) do mesmo mês da data informada (`AnoMes`) cuja categoria corresponda a cartão de crédito (`isCreditCardCategory`), além da opção `+ Novo cartão / item...`. Ao salvar, o valor é somado ao `Valor_Original` (Coluna H) do item pai na `Base_Dados` e o detalhe da compra é gravado como um registro filho na aba `Extrato_Cartao` (vinculado por `Parent_UUID`), sem poluir a coluna `Observação`.
+- **Gastos no Cartão de Crédito (Pai + Extrato de Itens Filhos):** O acúmulo de compras em faturas de cartão de crédito é realizado via assistente de IA (`add_to_existing`) ou diretamente pelo modal de extrato do cartão (`#view-modal`). Ao registrar uma compra, o valor é somado ao `Valor_Original` (Coluna H) do item pai na `Base_Dados` e o detalhe da compra é gravado como um registro filho na aba `Extrato_Cartao` (vinculado por `Parent_UUID`), sem poluir a coluna `Observação`.
 - **Quitação e Pagamento Parcial:** Atualiza as colunas `Valor_Final` (Coluna I), `Status` (Coluna K), `Data_Pagamento` (Coluna N) e `Updated_At` (Coluna R) via `batchUpdate`. Para despesas (`Saída`), `Valor_Final` acumula o total já pago; se a diferença (`Valor_Original - Valor_Final`) for maior que zero, o `Status` permanece `Pendente`, o app exibe o saldo devedor restante na lista de pendentes e adiciona automaticamente `Parcial (MM/YY) R$ 0,00` na `Observação` (Coluna L). O item só muda para `Pago` quando a diferença é zerada (`<= 0`).
 - **Cálculo de Saldo Realizado (`renderSummary`, `renderCharts`):** O saldo da tela inicial e os gráficos consideram exclusivamente `realizedAmount` (receitas com status `Recebido` e despesas já pagas, incluindo o valor efetivamente pago em pagamentos parciais), de modo que pendências não pagas não alteram o saldo.
 - **Reversão:** Limpa `Valor_Final` e `Data_Pagamento`, retornando o `Status` para `Pendente`.

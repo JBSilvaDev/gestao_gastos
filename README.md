@@ -20,7 +20,7 @@
 ### 📝 Controle de Lançamentos
 - **Organização por Status:** Divisão clara entre transações **Pendentes** e **Pagos / Recebidos**, com seções recolhíveis para simplificar a visualização.
 - **Categorização Personalizada:** Seleção de categorias frequentes dos últimos meses ou criação instantânea de novas categorias.
-- **Controle Acumulado e Extrato de Cartão de Crédito:** Ao registrar um gasto no cartão de crédito (pelo formulário ou pela IA), você pode vincular a uma fatura pendente ou criar um novo cartão. Cada compra é salva como um **item filho** no extrato do cartão (com data, descrição e valor), mantendo o total do cartão atualizado automaticamente e deixando as observações limpas. Ao clicar no card do cartão, é possível visualizar o extrato completo e adicionar, editar ou excluir compras individuais.
+- **Controle Acumulado e Extrato de Cartão de Crédito:** Ao registrar um gasto no cartão de crédito pela IA, você pode vincular a uma fatura pendente ou criar um novo cartão. Cada compra é salva como um **item filho** no extrato do cartão (com data, descrição e valor), mantendo o total do cartão atualizado automaticamente e deixando as observações limpas. Ao clicar no card do cartão, é possível visualizar o extrato completo e adicionar, editar ou excluir compras individuais.
 - **Gastos Fixos e Recorrência Automática:**
   - Marque lançamentos como **Gastos Fixos** para preservar o valor previsto ao quitar.
   - Ative a **Recorrência Mensal** para que o sistema replique automaticamente os lançamentos frequentes no início de cada novo mês.
@@ -41,7 +41,7 @@
 - **Gravação por Long-Press (Toque Longo):** Pressione e segure o ícone do microfone para gravar áudio em tempo real e solte para enviar comandos de voz diretamente para a IA multimodal.
 - **Notificações de Conclusão:** Receba notificações no dispositivo quando a IA finalizar o processamento de ações em segundo plano.
 - **Modo Tela Ativa (Wake Lock):** A tela do dispositivo permanece ativa automaticamente durante o processamento da IA para evitar interrupções.
-- **Inserção e Alteração Inteligente:** Solicite a inserção de novos lançamentos, soma automática em faturas de cartão de crédito em aberto (informando o cartão e o que foi comprado), alteração de dados ou desativação de itens através de linguagem natural.
+- **Inserção e Alteração Inteligente:** Solicite a inserção de novos lançamentos (com suporte a recorrência, parcelamento, dia de fechamento e cálculo real da fatura), soma automática em faturas de cartão de crédito em aberto (informando o cartão e o que foi comprado), alteração de dados ou desativação de itens através de linguagem natural.
 - **Ações Estruturadas:** A IA executa alterações diretamente na sua planilha (inserir, atualizar, desativar) com confirmação instantânea.
 - **Consultas e Dicas Financeiras:** Faça perguntas sobre seus gastos do mês, categorias com maiores despesas ou peça sugestões de economia.
 

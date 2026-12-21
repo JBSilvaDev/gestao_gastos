@@ -369,47 +369,47 @@ body {
 }
 
 .tab-view.tab-enter-right {
-  animation: tabSlideInRight 0.68s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: tabSlideInRight 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .tab-view.tab-enter-left {
-  animation: tabSlideInLeft 0.68s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: tabSlideInLeft 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .tab-view.tab-enter-up {
-  animation: tabSlideInUp 0.64s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: tabSlideInUp 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes tabSlideInRight {
   from {
     opacity: 0;
-    transform: translateX(24px);
+    transform: translate3d(42px, 0, 0) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes tabSlideInLeft {
   from {
     opacity: 0;
-    transform: translateX(-24px);
+    transform: translate3d(-42px, 0, 0) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translateX(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
 @keyframes tabSlideInUp {
   from {
     opacity: 0;
-    transform: translateY(16px);
+    transform: translate3d(0, 20px, 0) scale(0.985);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translate3d(0, 0, 0) scale(1);
   }
 }
 
@@ -444,6 +444,29 @@ select:focus-visible,
 textarea:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+/* Home, Transações e IA sem cards */
+#tab-dashboard {
+  gap: 38px;
+}
+
+#tab-dashboard .card,
+#tab-dashboard .balance-hero,
+#tab-transactions .card,
+#tab-form .card,
+#tab-ai .card {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 6px 2px;
+}
+
+#tab-dashboard .card + .card,
+#tab-dashboard .balance-hero + .card {
+  border-top: 1px solid var(--border);
+  padding-top: 32px;
 }
 
 /* Hero Balance Card */
@@ -1084,9 +1107,9 @@ textarea:focus-visible {
   z-index: 0;
   opacity: 0;
   transition:
-    transform 0.42s cubic-bezier(0.16, 1, 0.3, 1),
-    width 0.42s cubic-bezier(0.16, 1, 0.3, 1),
-    opacity 0.28s ease;
+    transform 0.52s cubic-bezier(0.22, 1, 0.36, 1),
+    width 0.52s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.32s ease;
   will-change: transform, width;
 }
 
@@ -1199,12 +1222,18 @@ textarea:focus-visible {
 .modal-card {
   width: 100%;
   max-width: 380px;
-  background: var(--surface, #1e293b);
+  background: rgba(246, 248, 250, 0.35);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   color: var(--text, #f8fafc);
-  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  border: 1px solid var(--border-strong, rgba(255, 255, 255, 0.14));
   border-radius: 16px;
   padding: 20px;
   box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+}
+
+[data-theme="dark"] .modal-card {
+  background: rgba(21, 30, 50, 0.35);
 }
 
 .modal-card h3 {
