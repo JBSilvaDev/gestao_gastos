@@ -68,11 +68,6 @@ const txCategory = document.getElementById('tx-category');
 const txCategoryNew = document.getElementById('tx-category-new');
 const txAmount = document.getElementById('tx-amount');
 const txObs = document.getElementById('tx-obs');
-const txCreditCardRow = document.getElementById('tx-credit-card-row');
-const txCreditCard = document.getElementById('tx-credit-card');
-const txCardSelectRow = document.getElementById('tx-card-select-row');
-const txCardItem = document.getElementById('tx-card-item');
-const txCardPreview = document.getElementById('tx-card-preview');
 const txDescCatRow = document.getElementById('tx-desc-cat-row');
 const txFixed = document.getElementById('tx-fixed');
 const txRecurring = document.getElementById('tx-recurring');
@@ -300,40 +295,6 @@ function isCreditCardCategory(category) {
     .trim()
     .toLowerCase();
   return /cart(ao|oes)/.test(norm);
-}
-
-function populateCardItems() {
-  if (!txCardItem) return;
-  const targetAnoMes = txDate.value ? txDate.value.slice(0, 7) : getCurrentAnoMes();
-  const unpaidCardExpenses = transactions
-    .filter(
-      (t) =>
-        t.ativo &&
-        t.type === 'Despesa' &&
-        !isSettledStatus(t.status) &&
-        isCreditCardCategory(t.category) &&
-        getTxAnoMes(t) === targetAnoMes
-    )
-    .sort((a, b) => a.desc.localeCompare(b.desc, 'pt-BR'));
-
-  const current = txCardItem.value;
-  txCardItem.innerHTML = '<option value="">Selecione...</option>';
-  unpaidCardExpenses.forEach((t) => {
-    const opt = document.createElement('option');
-    opt.value = String(t.rowIndex);
-    const valStr = t.amount.toFixed(2).replace('.', ',');
-    opt.textContent = `${t.desc} — R$ ${valStr}`;
-    txCardItem.appendChild(opt);
-  });
-
-  const newOpt = document.createElement('option');
-  newOpt.value = '__new__';
-  newOpt.textContent = '+ Novo cartão / item...';
-  txCardItem.appendChild(newOpt);
-
-  if (current && (current === '__new__' || unpaidCardExpenses.some((t) => String(t.rowIndex) === current))) {
-    txCardItem.value = current;
-  }
 }
 
 function getTxAnoMes(t) {
@@ -871,7 +832,6 @@ async function loadTransactions(skipBaseReplication = false, skipCardReplication
     });
     populatePeriods();
     populateCategories();
-    populateCardItems();
     renderAll();
     setStatus(transactions.length ? '' : 'Nenhum lançamento encontrado.');
   } catch (err) {
@@ -1151,45 +1111,6 @@ function toggleFixedVisibility() {
   if (!isExpense) txFixed.checked = false;
 }
 
-function updateCardPreview() {
-  if (!txCardPreview) return;
-  const isCardMode = txType.value === 'Despesa' && !txRowIndex.value && txCreditCard.checked;
-  const rowVal = txCardItem.value;
-  if (!isCardMode || !rowVal || rowVal === '__new__') {
-    txCardPreview.classList.add('hidden');
-    txCardPreview.innerHTML = '';
-    return;
-  }
-
-  const targetTx = transactions.find((t) => String(t.rowIndex) === rowVal);
-  if (!targetTx) {
-    txCardPreview.classList.add('hidden');
-    txCardPreview.innerHTML = '';
-    return;
-  }
-
-  const currentVal = targetTx.valOrig > 0 ? targetTx.valOrig : targetTx.amount;
-  const addVal = parseBRL(txAmount.value);
-  const newTotal = currentVal + (addVal > 0 ? addVal : 0);
-  const currentStr = currentVal.toFixed(2).replace('.', ',');
-  const addStr = (addVal > 0 ? addVal : 0).toFixed(2).replace('.', ',');
-  const newTotalStr = newTotal.toFixed(2).replace('.', ',');
-
-  const childItems = (targetTx.uuid && cardItemsByParentUuid[targetTx.uuid]) || [];
-  const previewDetail = childItems.length
-    ? `<div class="card-preview-obs">Extrato: ${childItems.length} ${childItems.length === 1 ? 'item lançado' : 'itens lançados'}</div>`
-    : (targetTx.obs ? `<div class="card-preview-obs">Obs atual: ${escapeHtml(targetTx.obs)}</div>` : '');
-
-  txCardPreview.innerHTML =
-    `<div class="card-preview-grid">` +
-    `<div class="card-preview-item"><small>Atual</small><strong>R$ ${currentStr}</strong></div>` +
-    `<div class="card-preview-item"><small>+ Gasto</small><strong>R$ ${addStr}</strong></div>` +
-    `<div class="card-preview-item highlight"><small>Novo total</small><strong>R$ ${newTotalStr}</strong></div>` +
-    `</div>` +
-    previewDetail;
-  txCardPreview.classList.remove('hidden');
-}
-
 function syncTypeSegment() {
   const btns = document.querySelectorAll('.type-seg-btn');
   btns.forEach((btn) => {
@@ -1206,49 +1127,22 @@ function updateCreditCardFormState() {
   const isEditing = Boolean(txRowIndex.value);
   const isExpense = txType.value === 'Despesa';
 
-  if (txCreditCardRow) {
-    txCreditCardRow.classList.toggle('hidden', !isExpense || isEditing);
-  }
-  if (!isExpense || isEditing) {
-    if (txCreditCard) txCreditCard.checked = false;
-  }
-
-  const isCardMode = Boolean(isExpense && !isEditing && txCreditCard?.checked);
-  if (txCardSelectRow) {
-    txCardSelectRow.classList.toggle('hidden', !isCardMode);
-  }
-  if (txCardItem) {
-    txCardItem.required = isCardMode;
-  }
-
-  const isAddingToExisting = isCardMode && txCardItem.value !== '' && txCardItem.value !== '__new__';
   if (txDescCatRow) {
-    txDescCatRow.classList.toggle('hidden', isAddingToExisting);
+    txDescCatRow.classList.remove('hidden');
   }
-  txDesc.required = !isAddingToExisting;
-  txCategory.required = !isAddingToExisting;
-  if (isAddingToExisting) {
-    txCategoryNew.required = false;
-  } else {
-    txCategoryNew.required = txCategory.value === '__new__';
-  }
+  txDesc.required = true;
+  txCategory.required = true;
+  txCategoryNew.required = txCategory.value === '__new__';
 
-  txFixedRow.classList.toggle('hidden', !isExpense || isAddingToExisting);
+  txFixedRow.classList.toggle('hidden', !isExpense);
   if (txRecurringRow) {
-    txRecurringRow.classList.toggle('hidden', isAddingToExisting);
+    txRecurringRow.classList.remove('hidden');
   }
 
-  txObs.required = isCardMode;
+  txObs.required = false;
   if (!isEditing) {
-    txObs.placeholder = isCardMode ? 'O que foi gasto (obrigatório)' : 'Opcional';
+    txObs.placeholder = 'Opcional';
   }
-
-  if (isCardMode && txCardItem.value === '__new__' && !txCategory.value) {
-    const cardCatOpt = [...txCategory.options].find((o) => isCreditCardCategory(o.value));
-    if (cardCatOpt) txCategory.value = cardCatOpt.value;
-  }
-
-  updateCardPreview();
 }
 
 function startEdit(tx) {
@@ -1277,7 +1171,6 @@ function startEdit(tx) {
   txObs.placeholder = tx.obs ? tx.obs : 'Opcional';
   txFixed.checked = Boolean(tx.gastoFixo);
   txRecurring.checked = Boolean(tx.recorrencia);
-  if (txCreditCard) txCreditCard.checked = false;
   toggleFixedVisibility();
   updateCreditCardFormState();
   formTitle.textContent = 'Editar Lançamento';
@@ -1295,9 +1188,6 @@ function resetForm() {
   txObs.placeholder = 'Opcional';
   txCategoryNew.classList.add('hidden');
   txCategoryNew.required = false;
-  if (txCreditCard) txCreditCard.checked = false;
-  if (txCardItem) txCardItem.value = '';
-  populateCardItems();
   toggleFixedVisibility();
   updateCreditCardFormState();
   formTitle.textContent = 'Novo Lançamento';
@@ -1312,58 +1202,9 @@ async function saveTransaction(e) {
     return;
   }
 
-  const isCardMode = txType.value === 'Despesa' && !txRowIndex.value && txCreditCard?.checked;
   const obsRaw = txObs.value.trim();
-  if (isCardMode && !obsRaw) {
-    setStatus('Informe na observação o que foi gasto.');
-    txObs.focus();
-    return;
-  }
-
   const nowBr = formatNowBr();
-
-  if (isCardMode && txCardItem.value && txCardItem.value !== '__new__') {
-    const targetTx = transactions.find((t) => t.rowIndex === Number(txCardItem.value));
-    if (!targetTx || isSettledStatus(targetTx.status)) {
-      setStatus('Item pendente selecionado não está mais disponível.');
-      populateCardItems();
-      updateCreditCardFormState();
-      return;
-    }
-
-    const baseVal = targetTx.valOrig > 0 ? targetTx.valOrig : targetTx.amount;
-    const newAmount = Number((baseVal + amountVal).toFixed(2));
-    const itemDateBr = toBrDate(txDate.value) || toBrDate(getLocalIsoDate());
-
-    setStatus('Registrando item no extrato do cartão...');
-    try {
-      await addCardExtractItem({
-        parentUuid: targetTx.uuid,
-        date: itemDateBr,
-        desc: obsRaw,
-        amount: amountVal,
-      });
-      await sheetsFetch(
-        `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            valueInputOption: 'USER_ENTERED',
-            data: [
-              { range: `${SHEET_NAME}!H${targetTx.rowIndex}`, values: [[newAmount]] },
-              { range: `${SHEET_NAME}!R${targetTx.rowIndex}`, values: [[nowBr]] },
-            ],
-          }),
-        }
-      );
-      resetForm();
-      switchTab('transactions');
-      await loadTransactions();
-    } catch (err) {
-      setStatus(`Erro ao atualizar: ${err.message}`);
-    }
-    return;
-  }
+  const isCardMode = false;
 
   const categoryValue =
     txCategory.value === '__new__' ? txCategoryNew.value.trim() : txCategory.value.trim();
@@ -1748,6 +1589,7 @@ function renderViewExtract(tx) {
           installmentsInput.value = item.recorrente && item.qtdRecorrencia > 0 ? String(item.qtdRecorrencia) : '';
           installmentsInput.classList.toggle('hidden', !item.recorrente);
         }
+        syncExtractRecurringAvailability();
         formEl.classList.remove('hidden');
         descInput.focus();
       });
@@ -1863,8 +1705,29 @@ if (viewModalEl && viewCloseBtn) {
 const viewExtractAddBtn = document.getElementById('view-extract-add-btn');
 const viewExtractForm = document.getElementById('view-extract-form');
 const viewExtractCancelBtn = document.getElementById('view-extract-cancel-btn');
+const viewExtractType = document.getElementById('view-extract-type');
 const viewExtractRecurring = document.getElementById('view-extract-recurring');
 const viewExtractInstallments = document.getElementById('view-extract-installments');
+
+function syncExtractRecurringAvailability() {
+  const isEntry = viewExtractType?.value === 'Entrada';
+  const row = document.querySelector('.view-extract-recurring-row');
+  if (row) row.classList.toggle('hidden', isEntry);
+  if (viewExtractRecurring) {
+    viewExtractRecurring.disabled = isEntry;
+    if (isEntry) viewExtractRecurring.checked = false;
+  }
+  if (viewExtractInstallments) {
+    if (isEntry || !viewExtractRecurring?.checked) {
+      viewExtractInstallments.value = '';
+      viewExtractInstallments.classList.add('hidden');
+    }
+  }
+}
+
+if (viewExtractType) {
+  viewExtractType.addEventListener('change', syncExtractRecurringAvailability);
+}
 
 function getClosingDayFromInput() {
   const iso = document.getElementById('view-extract-closing-day')?.value || '';
@@ -1950,6 +1813,7 @@ if (viewExtractAddBtn && viewExtractForm) {
       viewExtractInstallments.value = '';
       viewExtractInstallments.classList.add('hidden');
     }
+    syncExtractRecurringAvailability();
     viewExtractForm.classList.remove('hidden');
     document.getElementById('view-extract-desc').focus();
   });
@@ -1979,7 +1843,7 @@ if (viewExtractForm) {
 
     const signedAmount = itemType === 'Entrada' ? -Math.abs(rawAmount) : Math.abs(rawAmount);
     const brDate = toBrDate(isoDate);
-    const isRecurring = Boolean(document.getElementById('view-extract-recurring')?.checked);
+    const isRecurring = itemType !== 'Entrada' && Boolean(document.getElementById('view-extract-recurring')?.checked);
     const rawInstallments = parseInt(document.getElementById('view-extract-installments')?.value || '', 10);
     const fechamento = getClosingDayFromInput();
     const qtdRecorrencia = isRecurring && Number.isFinite(rawInstallments) && rawInstallments >= 2
@@ -2364,20 +2228,6 @@ txType.addEventListener('change', () => {
   toggleFixedVisibility();
   updateCreditCardFormState();
 });
-txDate.addEventListener('change', () => {
-  populateCardItems();
-  updateCardPreview();
-});
-if (txCreditCard) {
-  txCreditCard.addEventListener('change', () => {
-    populateCardItems();
-    updateCreditCardFormState();
-  });
-}
-if (txCardItem) {
-  txCardItem.addEventListener('change', updateCreditCardFormState);
-}
-txAmount.addEventListener('input', updateCardPreview);
 txCategory.addEventListener('change', () => {
   const isNew = txCategory.value === '__new__';
   txCategoryNew.classList.toggle('hidden', !isNew);
