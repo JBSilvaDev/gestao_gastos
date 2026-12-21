@@ -766,7 +766,7 @@ async function updateParentValOrig(parentTx, newValOrig) {
   );
 }
 
-async function loadTransactions(skipReplication = false) {
+async function loadTransactions(skipBaseReplication = false, skipCardReplication = skipBaseReplication) {
   setStatus('Carregando lançamentos...');
   try {
     const range = encodeURIComponent(`${SHEET_NAME}!A1:S`);
@@ -843,17 +843,17 @@ async function loadTransactions(skipReplication = false) {
     }
 
     transactions = parsed;
-    if (!skipReplication) {
+    if (!skipBaseReplication) {
       const replicated = await replicateRecurringTransactions(parsed);
       if (replicated) {
-        return loadTransactions(true);
+        return loadTransactions(true, false);
       }
     }
     await loadCardExtractItems();
-    if (!skipReplication) {
+    if (!skipCardReplication) {
       const cardReplicated = await replicateCardExtractRecurring(parsed);
       if (cardReplicated) {
-        return loadTransactions(true);
+        return loadTransactions(true, true);
       }
     }
     transactions.forEach((t) => {
@@ -2056,6 +2056,14 @@ if (viewExtractForm) {
                 existingUuid: targetItem.uuid || null,
                 skipFirst: true,
               });
+            } else if (isRecurring && qtdRecorrencia === 0) {
+              await propagateContinuousRecurringToExistingInvoices(tx, {
+                uuid: targetItem.uuid || null,
+                brDate,
+                desc: editedDesc,
+                amount: signedAmount,
+                fechamento,
+              });
             }
           }
         } else {
@@ -2085,7 +2093,11 @@ if (viewExtractForm) {
         }
 
         const prevTargetItems = (targetInvoice.uuid && cardItemsByParentUuid[targetInvoice.uuid]) || [];
+        const seriesUuid = isRecurring && crypto.randomUUID
+          ? crypto.randomUUID()
+          : undefined;
         await addCardExtractItem({
+          uuid: seriesUuid,
           parentUuid: targetInvoice.uuid,
           date: brDate,
           desc,
@@ -2094,9 +2106,19 @@ if (viewExtractForm) {
           qtdRecorrencia: isRecurring ? 0 : '',
           fechamento,
         });
-        const nextTargetItems = [...prevTargetItems, { date: brDate, desc, amount: signedAmount, recorrente: isRecurring, qtdRecorrencia: 0, fechamento }];
+        const nextTargetItems = [...prevTargetItems, { uuid: seriesUuid, date: brDate, desc, amount: signedAmount, recorrente: isRecurring, qtdRecorrencia: 0, fechamento }];
         const newValOrig = computeParentValOrigFromExtract(targetInvoice, prevTargetItems, nextTargetItems);
         await updateParentValOrig(targetInvoice, newValOrig);
+
+        if (isRecurring) {
+          await propagateContinuousRecurringToExistingInvoices(targetInvoice, {
+            uuid: seriesUuid || null,
+            brDate,
+            desc,
+            amount: signedAmount,
+            fechamento,
+          });
+        }
       }
       await loadTransactions(true);
       const updatedTx = transactions.find((t) => t.uuid === tx.uuid || t.rowIndex === tx.rowIndex);
@@ -2648,6 +2670,53 @@ function brDateToAnoMes(brDate, fallbackAnoMes) {
     }
   }
   return fallbackAnoMes;
+}
+
+async function propagateContinuousRecurringToExistingInvoices(sourceInvoice, { uuid, brDate, desc, amount, fechamento = 0 }) {
+  const targetCat = normalizeExtractDesc(sourceInvoice.category);
+  const targetDesc = normalizeExtractDesc(sourceInvoice.desc);
+  const futureInvoices = transactions
+    .filter(
+      (t) =>
+        t.ativo &&
+        t.anoMes > sourceInvoice.anoMes &&
+        normalizeExtractDesc(t.category) === targetCat &&
+        normalizeExtractDesc(t.desc) === targetDesc &&
+        t.uuid
+    )
+    .sort((a, b) => a.anoMes.localeCompare(b.anoMes));
+
+  if (futureInvoices.length === 0) return;
+
+  const itemsToInsert = [];
+  const affectedInvoices = [];
+
+  for (const futureTx of futureInvoices) {
+    if (hasExtractItemInInvoice(futureTx, desc)) continue;
+    const nextDate = shiftBrDateByOneMonth(brDate, futureTx.anoMes);
+    const newItem = {
+      uuid: uuid || undefined,
+      parentUuid: futureTx.uuid,
+      date: nextDate,
+      desc,
+      amount,
+      recorrente: true,
+      qtdRecorrencia: 0,
+      fechamento,
+    };
+    itemsToInsert.push(newItem);
+    affectedInvoices.push({ invoice: futureTx, addedItem: newItem });
+  }
+
+  if (itemsToInsert.length === 0) return;
+
+  await addCardExtractItemsBatch(itemsToInsert);
+  for (const { invoice, addedItem } of affectedInvoices) {
+    const prevList = (invoice.uuid && cardItemsByParentUuid[invoice.uuid]) || [];
+    const nextList = [...prevList, addedItem];
+    const newValOrig = computeParentValOrigFromExtract(invoice, prevList, nextList);
+    await updateParentValOrig(invoice, newValOrig);
+  }
 }
 
 async function createInstallmentCardExtractItems(sourceTx, { brDate, desc, amount, totalInstallments, fechamento = 0, existingUuid = null, skipFirst = false }) {

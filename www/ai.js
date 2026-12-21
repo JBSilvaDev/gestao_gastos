@@ -142,7 +142,14 @@ function buildSpreadsheetContext() {
     if (!t?.uuid || typeof cardItemsByParentUuid !== 'object' || !cardItemsByParentUuid) return [];
     const list = cardItemsByParentUuid[t.uuid];
     return Array.isArray(list)
-      ? list.map((item) => ({ data: item.date, desc: item.desc, valor: item.amount }))
+      ? list.map((item) => ({
+          data: item.date,
+          desc: item.desc,
+          valor: item.amount,
+          recorrente: Boolean(item.recorrente),
+          qtdRecorrencia: item.qtdRecorrencia || 0,
+          fechamento: item.fechamento || 0,
+        }))
       : [];
   };
 
@@ -213,10 +220,10 @@ Responda SEMPRE em JSON válido (sem markdown \`\`\`json) com a seguinte estrutu
   "reply": "Sua resposta em português, clara, natural e objetiva para o usuário.",
   "actions": [
     // Opcional: inclua apenas se o usuário pediu para inserir, alterar ou desativar algo.
-    // Para INSERIR (para cartão novo com 1 ou vários itens de extrato, use "items": [{ "date": "DD/MM/YYYY", "desc": "...", "amount": 45.50 }]):
+    // Para INSERIR (para cartão novo com 1 ou vários itens de extrato, use "items": [{ "date": "DD/MM/YYYY", "desc": "...", "amount": 45.50, "recorrente": false, "qtdRecorrencia": 0 }]):
     // { "type": "insert", "data": { "date": "DD/MM/YYYY", "type": "Despesa" | "Receita", "category": "...", "desc": "...", "amount": 123.45, "status": "Pago" | "Pendente", "obs": "...", "gastoFixo": false, "recorrencia": false, "isCreditCard": false, "items": [] } }
     // Para SOMAR gasto ou ABATER entrada/pagamento antecipado em cartão de crédito existente (atualiza o total do item pai e cria item filho no extrato do cartão):
-    // { "type": "add_to_existing", "rowIndex": 12, "addAmount": 45.50, "obsEntry": "Almoço", "date": "DD/MM/YYYY", "isEntry": false } (use "isEntry": true quando for pagamento antecipado, estorno ou abatimento para reduzir o total da fatura)
+    // { "type": "add_to_existing", "rowIndex": 12, "addAmount": 45.50, "obsEntry": "Almoço", "date": "DD/MM/YYYY", "isEntry": false, "recorrente": false, "qtdRecorrencia": 0 } (use "isEntry": true quando for pagamento antecipado, estorno ou abatimento para reduzir o total da fatura; use "recorrente": true e "qtdRecorrencia": 0 para assinatura contínua, ou "qtdRecorrencia": N >= 2 para compra parcelada em N vezes)
     // Para ALTERAR:
     // { "type": "update", "rowIndex": 12, "data": { "date": "...", "type": "...", "category": "...", "desc": "...", "amount": 123.45, "status": "...", "obs": "...", "gastoFixo": false, "recorrencia": false } }
     // Para DESATIVAR:
@@ -233,6 +240,7 @@ REGRAS PARA GASTOS E ABATIMENTOS NO CARTÃO DE CRÉDITO (EXCLUSIVO PARA CARTÃO 
   4. Se NÃO existir lançamento não pago para esse cartão: use "insert" com "type": "Despesa", "status": "Pendente", "isCreditCard": true, "desc" com o nome do cartão, "category" adequada (ex: "Cartão de Crédito" ou similar existente), "amount" com a soma total e "items" com a lista de compras [{ "date": "DD/MM/YYYY", "desc": "...", "amount": 45.50 }] (se for só 1 compra, pode usar "items" com 1 item ou "obs" descrevendo o gasto).
 - A cada inserção ou soma no cartão, preencha obrigatoriamente "items", "obsEntry" ou "obs" com o que foi gasto.
 - Se o usuário colar um extrato/fatura de cartão com várias linhas (data, estabelecimento, valor), extraia todos os itens e lance automaticamente no extrato do cartão correspondente (perguntando apenas se não souber qual é o cartão).
+- Se o usuário informar assinatura/cobrança recorrente no cartão (ex: Netflix, Vivo, Spotify), preencha "recorrente": true e "qtdRecorrencia": 0 no item do cartão. Se informar compra parcelada em X vezes (ex: "em 3x", "parcelado em 10x"), informe o valor de UMA parcela em "addAmount"/"amount", "recorrente": true e "qtdRecorrencia": X (o sistema lançará automaticamente todas as X parcelas nas faturas corretas e respeitará o dia de fechamento configurado no cartão).
 - PAGAMENTO ANTECIPADO / ABATIMENTO / ESTORNO NO CARTÃO: se o usuário informar que fez um pagamento antecipado, adiantamento, abatimento ou recebeu estorno em um cartão de crédito, NÃO crie uma nova linha na tabela principal ("insert"). Procure a fatura pendente do cartão em "despesasPendentes" e use "add_to_existing" com o "rowIndex" dela, "isEntry": true, "addAmount" com o valor pago/abatido, "date" (DD/MM/YYYY) e "obsEntry" descrevendo (ex: "Pagamento antecipado"). O sistema gravará como valor negativo no extrato e reduzirá o total da fatura automaticamente.
 
 Se o usuário apenas fizer uma pergunta, pedir uma explicação, tirar dúvidas ou solicitar sugestões/análises, retorne "actions": [] e formate o texto de "reply" em Markdown bem organizado (use títulos ###, negrito **...**, listas com - ou 1., e quebras de linha para facilitar a leitura).
@@ -413,11 +421,18 @@ async function executeAiActions(actions) {
         : 'Saída';
       const parsedItems = Array.isArray(d.items)
         ? d.items
-            .map((it) => ({
-              date: normalizeAiBrDate(it?.date || brDate),
-              desc: String(it?.desc || it?.obs || 'Gasto no cartão').trim(),
-              amount: parseAiAmount(it?.amount),
-            }))
+            .map((it) => {
+              const rawQtd = parseInt(it?.qtdRecorrencia ?? it?.parcelas ?? 0, 10);
+              const qtdRec = Number.isFinite(rawQtd) && rawQtd >= 2 ? Math.min(rawQtd, 120) : 0;
+              const isRec = Boolean(it?.recorrente || it?.recorrencia || qtdRec >= 2);
+              return {
+                date: normalizeAiBrDate(it?.date || brDate),
+                desc: String(it?.desc || it?.obs || 'Gasto no cartão').trim(),
+                amount: parseAiAmount(it?.amount),
+                recorrente: isRec,
+                qtdRecorrencia: isRec ? qtdRec : 0,
+              };
+            })
             .filter((it) => it.amount > 0)
         : [];
       const itemsSum = parsedItems.reduce((sum, it) => sum + it.amount, 0);
@@ -493,22 +508,62 @@ async function executeAiActions(actions) {
         { method: 'PUT', body: JSON.stringify({ values: [row] }) }
       );
       if (cardItemsToCreate.length > 0) {
-        if (typeof addCardExtractItemsBatch === 'function') {
-          await addCardExtractItemsBatch(
-            cardItemsToCreate.map((item) => ({
-              parentUuid: uuid,
-              date: item.date,
+        const insertedTxObj = {
+          rowIndex: targetRow,
+          uuid,
+          anoMes,
+          ciclo,
+          date: brDate,
+          type: tipoSheet === 'Entrada' ? 'Receita' : 'Despesa',
+          category: d.category || tipoSheet,
+          desc: d.desc || d.category || 'Lançamento IA',
+          valOrig,
+          valFinal: valFinal || 0,
+          status,
+          recorrencia: Boolean(d.recorrencia),
+          ativo: true,
+        };
+        transactions.push(insertedTxObj);
+
+        const installmentItems = cardItemsToCreate.filter((it) => it.qtdRecorrencia >= 2);
+        const regularItems = cardItemsToCreate.filter((it) => !it.qtdRecorrencia || it.qtdRecorrencia < 2);
+
+        if (regularItems.length > 0) {
+          if (typeof addCardExtractItemsBatch === 'function') {
+            await addCardExtractItemsBatch(
+              regularItems.map((item) => ({
+                parentUuid: uuid,
+                date: item.date,
+                desc: item.desc,
+                amount: item.amount,
+                recorrente: Boolean(item.recorrente),
+                qtdRecorrencia: item.recorrente ? 0 : '',
+                fechamento: 0,
+              }))
+            );
+          } else {
+            for (const item of regularItems) {
+              await addCardExtractItem({
+                parentUuid: uuid,
+                date: item.date,
+                desc: item.desc,
+                amount: item.amount,
+                recorrente: Boolean(item.recorrente),
+                qtdRecorrencia: item.recorrente ? 0 : '',
+                fechamento: 0,
+              });
+            }
+          }
+        }
+
+        if (installmentItems.length > 0 && typeof createInstallmentCardExtractItems === 'function') {
+          for (const item of installmentItems) {
+            await createInstallmentCardExtractItems(insertedTxObj, {
+              brDate: item.date,
               desc: item.desc,
               amount: item.amount,
-            }))
-          );
-        } else {
-          for (const item of cardItemsToCreate) {
-            await addCardExtractItem({
-              parentUuid: uuid,
-              date: item.date,
-              desc: item.desc,
-              amount: item.amount,
+              totalInstallments: item.qtdRecorrencia,
+              fechamento: 0,
             });
           }
         }
@@ -560,10 +615,15 @@ async function executeAiActions(actions) {
           const rawVal = parseAiAmount(it.addAmount ?? it.amount);
           const isEntry = Boolean(it.isEntry || it.isAbatimento || String(it.type || '').toLowerCase().startsWith('entrad') || rawVal < 0);
           const signedVal = rawVal === 0 ? 0 : (isEntry ? -Math.abs(rawVal) : Math.abs(rawVal));
+          const rawQtd = parseInt(it.qtdRecorrencia ?? it.parcelas ?? 0, 10);
+          const qtdRec = !isEntry && Number.isFinite(rawQtd) && rawQtd >= 2 ? Math.min(rawQtd, 120) : 0;
+          const isRec = !isEntry && Boolean(it.recorrente || it.recorrencia || qtdRec >= 2);
           return {
             addVal: signedVal,
             obsText: String(it.obsEntry || it.obs || (isEntry ? 'Pagamento antecipado' : 'Gasto no cartão')).trim(),
             itemDateBr: it.date ? normalizeAiBrDate(it.date) : normalizeAiBrDate(''),
+            recorrente: isRec,
+            qtdRecorrencia: isRec ? qtdRec : 0,
           };
         })
         .filter((it) => Number.isFinite(it.addVal) && it.addVal !== 0);
@@ -583,27 +643,81 @@ async function executeAiActions(actions) {
       );
 
       if (isCardParent) {
-        await addCardExtractItemsBatch(
-          validItems.map((it) => ({
-            parentUuid: existing.uuid,
-            date: it.itemDateBr,
-            desc: it.obsText,
-            amount: it.addVal,
-          }))
-        );
-        await sheetsFetch(
-          `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              valueInputOption: 'USER_ENTERED',
-              data: [
-                { range: `${SHEET_NAME}!H${existing.rowIndex}`, values: [[newAmount]] },
-                { range: `${SHEET_NAME}!R${existing.rowIndex}`, values: [[nowBr]] },
-              ],
-            }),
+        const existingItems = (existing.uuid && cardItemsByParentUuid[existing.uuid]) || [];
+        const cardFechamento = existingItems.find((i) => i.fechamento > 0)?.fechamento
+          || (Array.isArray(cardExtractItems) ? cardExtractItems.find((i) => {
+            const p = transactions.find((t) => t.ativo && t.uuid === i.parentUuid);
+            return p
+              && typeof normalizeExtractDesc === 'function'
+              && normalizeExtractDesc(p.category) === normalizeExtractDesc(existing.category)
+              && normalizeExtractDesc(p.desc) === normalizeExtractDesc(existing.desc)
+              && i.fechamento > 0;
+          })?.fechamento : 0)
+          || 0;
+
+        const installmentItems = validItems.filter((it) => it.qtdRecorrencia >= 2);
+        const singleOrContinuousItems = validItems.filter((it) => it.qtdRecorrencia < 2);
+
+        if (singleOrContinuousItems.length > 0) {
+          const byTargetInvoice = new Map();
+          for (const it of singleOrContinuousItems) {
+            const itemAnoMes = typeof brDateToAnoMes === 'function'
+              ? brDateToAnoMes(it.itemDateBr, existing.anoMes)
+              : existing.anoMes;
+            const purchaseDay = parseInt(String(it.itemDateBr || '').split('/')[0], 10) || 1;
+            const shiftedForClosing = it.addVal > 0 && cardFechamento > 0 && purchaseDay >= cardFechamento;
+            const targetAnoMes = shiftedForClosing && typeof getNextAnoMes === 'function'
+              ? getNextAnoMes(itemAnoMes)
+              : itemAnoMes;
+
+            let targetInvoice = targetAnoMes === existing.anoMes
+              ? existing
+              : (typeof findCardInvoiceForMonth === 'function' ? findCardInvoiceForMonth(transactions, existing, targetAnoMes) : null);
+            if (!targetInvoice && typeof createNextCardInvoice === 'function') {
+              targetInvoice = await createNextCardInvoice(existing, targetAnoMes);
+              transactions.push(targetInvoice);
+            }
+            const inv = targetInvoice || existing;
+            if (!byTargetInvoice.has(inv.uuid)) {
+              byTargetInvoice.set(inv.uuid, { invoice: inv, items: [] });
+            }
+            byTargetInvoice.get(inv.uuid).items.push(it);
           }
-        );
+
+          for (const { invoice, items } of byTargetInvoice.values()) {
+            const batchPayload = items.map((it) => ({
+              parentUuid: invoice.uuid,
+              date: it.itemDateBr,
+              desc: it.obsText,
+              amount: it.addVal,
+              recorrente: it.recorrente,
+              qtdRecorrencia: it.recorrente ? 0 : '',
+              fechamento: cardFechamento,
+            }));
+            await addCardExtractItemsBatch(batchPayload);
+
+            const prevList = (invoice.uuid && cardItemsByParentUuid[invoice.uuid]) || [];
+            const nextList = [...prevList, ...batchPayload];
+            if (typeof computeParentValOrigFromExtract === 'function' && typeof updateParentValOrig === 'function') {
+              const recalculated = computeParentValOrigFromExtract(invoice, prevList, nextList);
+              await updateParentValOrig(invoice, recalculated);
+              invoice.valOrig = recalculated;
+              invoice.amount = recalculated;
+            }
+          }
+        }
+
+        if (installmentItems.length > 0 && typeof createInstallmentCardExtractItems === 'function') {
+          for (const it of installmentItems) {
+            await createInstallmentCardExtractItems(existing, {
+              brDate: it.itemDateBr,
+              desc: it.obsText,
+              amount: it.addVal,
+              totalInstallments: it.qtdRecorrencia,
+              fechamento: cardFechamento,
+            });
+          }
+        }
       } else {
         let newObs = existing.obs || '';
         for (const it of validItems) {
