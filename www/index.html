@@ -107,18 +107,14 @@
           </div>
         </section>
 
-        <!-- Economia Mensal -->
-        <section class="card section-card">
-          <h3>Economia no período</h3>
-          <div class="savings-box">
-            <div class="savings-ring-wrap">
-              <canvas id="chart-savings"></canvas>
-              <span id="metric-savings" class="savings-pct">0%</span>
-            </div>
-            <div class="savings-info">
-              <strong id="savings-title">Resumo</strong>
-              <p id="savings-desc">Sua economia neste período é de R$ 0,00</p>
-            </div>
+        <!-- Insights e Projeção da IA -->
+        <section class="card section-card ai-insights-card">
+          <div class="ai-insights-header">
+            <h3>Análise do Assistente IA</h3>
+            <button id="ai-home-refresh-btn" class="btn-ghost btn-sm ai-insights-refresh-btn" type="button" title="Atualizar análise da IA">Atualizar</button>
+          </div>
+          <div id="ai-home-insights" class="ai-home-insights">
+            <p class="ai-insights-placeholder">Carregando análise financeira dos últimos 3 meses...</p>
           </div>
         </section>
 

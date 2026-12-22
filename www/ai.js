@@ -250,38 +250,15 @@ Se o usuário apenas fizer uma pergunta, pedir uma explicação, tirar dúvidas 
 Entenda valores em reais (R$), se é entrada (Receita) ou saída (Despesa), escolha a categoria mais adequada dentre as existentes (ou crie uma coerente se não houver), preencha observações quando relevante, identifique se já foi pago ou está pendente, e se é gasto fixo ou recorrente.`;
 }
 
-async function callGeminiWithFallback(userMessage, onProgress = () => {}, audioData = null) {
+async function requestGeminiJson({ systemPrompt, contents, onProgress = () => {}, temperature = 0.2 }) {
   onProgress('Buscando chaves de API na aba API_Keys...');
-  console.log('[AI] Buscando chaves de API na aba API_Keys...');
   const apiKeys = await fetchUserApiKeys();
-  console.log(`[AI] ${apiKeys.length} chave(s) encontrada(s). Montando contexto da planilha...`);
-  onProgress(`Montando contexto (${transactions.length} lançamentos)...`);
-  const context = buildSpreadsheetContext();
-  const systemPrompt = buildSystemPrompt(context);
-
-  const contents = [
-    ...aiChatHistory.slice(-AI_CONTEXT_HISTORY_LIMIT).map((msg) => ({
-      role: msg.role === 'user' ? 'user' : 'model',
-      parts: [{ text: msg.text }],
-    })),
-        {
-      role: 'user',
-      parts: audioData
-        ? [
-            { text: userMessage || 'Transcreva este áudio em português, entenda o contexto financeiro e execute ou responda ao que foi pedido.' },
-            { inlineData: { mimeType: audioData.mimeType, data: audioData.base64 } },
-          ]
-        : [{ text: userMessage }],
-    },
-  ];
-
   const errors = [];
 
   for (const model of AI_MODELS) {
     for (let kIdx = 0; kIdx < apiKeys.length; kIdx++) {
       const apiKey = apiKeys[kIdx];
       const stepMsg = `Tentando ${model.label} (chave #${kIdx + 1}/${apiKeys.length})...`;
-      console.log(`[AI] ${stepMsg}`);
       onProgress(stepMsg);
 
       const controller = new AbortController();
@@ -300,7 +277,7 @@ async function callGeminiWithFallback(userMessage, onProgress = () => {}, audioD
             systemInstruction: { parts: [{ text: systemPrompt }] },
             contents,
             generationConfig: {
-              temperature: 0.2,
+              temperature,
               responseMimeType: 'application/json',
             },
           }),
@@ -350,6 +327,30 @@ async function callGeminiWithFallback(userMessage, onProgress = () => {}, audioD
     throw new Error('Chave de API inválida ou sem permissão. Verifique a aba API_Keys.');
   }
   throw new Error('Não foi possível obter resposta dos modelos de IA no momento. Tente novamente em alguns instantes.');
+}
+
+async function callGeminiWithFallback(userMessage, onProgress = () => {}, audioData = null) {
+  onProgress(`Montando contexto (${transactions.length} lançamentos)...`);
+  const context = buildSpreadsheetContext();
+  const systemPrompt = buildSystemPrompt(context);
+
+  const contents = [
+    ...aiChatHistory.slice(-AI_CONTEXT_HISTORY_LIMIT).map((msg) => ({
+      role: msg.role === 'user' ? 'user' : 'model',
+      parts: [{ text: msg.text }],
+    })),
+    {
+      role: 'user',
+      parts: audioData
+        ? [
+            { text: userMessage || 'Transcreva este áudio em português, entenda o contexto financeiro e execute ou responda ao que foi pedido.' },
+            { inlineData: { mimeType: audioData.mimeType, data: audioData.base64 } },
+          ]
+        : [{ text: userMessage }],
+    },
+  ];
+
+  return requestGeminiJson({ systemPrompt, contents, onProgress, temperature: 0.2 });
 }
 
 function normalizeAiBrDate(dateStr) {
@@ -1258,4 +1259,247 @@ function initApiKeyModal() {
   });
 }
 
-document.addEventListener('DOMContentLoaded', () => { initApiKeyModal(); });
+const AI_HOME_INSIGHTS_STORAGE_PREFIX = 'gg_ai_home_insights_v1';
+let homeAiInsightsLoading = false;
+let lastHomeAiFingerprint = '';
+
+function getHomeAiStorageKey() {
+  const email = (localStorage.getItem(typeof STORAGE_EMAIL_KEY !== 'undefined' ? STORAGE_EMAIL_KEY : 'gg_user_email') || '')
+    .trim()
+    .toLowerCase();
+  return email && email !== 'conectado' ? `${AI_HOME_INSIGHTS_STORAGE_PREFIX}_${email}` : AI_HOME_INSIGHTS_STORAGE_PREFIX;
+}
+
+function resetHomeAiInsights() {
+  lastHomeAiFingerprint = '';
+  try {
+    localStorage.removeItem(getHomeAiStorageKey());
+  } catch (_) {}
+  const container = document.getElementById('ai-home-insights');
+  if (container) {
+    container.innerHTML = '<p class="ai-insights-placeholder">Carregando análise financeira dos últimos 3 meses...</p>';
+  }
+}
+
+function buildHomeInsightsContext() {
+  const activeTxs = Array.isArray(transactions) ? transactions.filter((t) => t.ativo !== false) : [];
+  const getAnoMes = (t) => (typeof getTxAnoMes === 'function' ? getTxAnoMes(t) : t.anoMes);
+  const allPeriods = [...new Set(activeTxs.map(getAnoMes).filter(Boolean))].sort();
+
+  const currentPeriod = typeof selectedPeriod !== 'undefined' && selectedPeriod && selectedPeriod !== 'Todos'
+    ? selectedPeriod
+    : (allPeriods[allPeriods.length - 1] || '');
+
+  const historicalCandidates = currentPeriod && typeof selectedPeriod !== 'undefined' && selectedPeriod !== 'Todos'
+    ? allPeriods.filter((p) => p < currentPeriod)
+    : allPeriods;
+  const last3Periods = (historicalCandidates.length > 0 ? historicalCandidates : allPeriods).slice(-3);
+
+  const summarizePeriod = (period) => {
+    const items = activeTxs.filter((t) => getAnoMes(t) === period);
+    const receitasRealizadas = items.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
+    const receitasPrevistas = items.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0);
+    const despesasRealizadas = items.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
+    const despesasPrevistas = items.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0);
+
+    const byCat = {};
+    for (const t of items) {
+      if (t.type !== 'Despesa') continue;
+      const cat = t.category || 'Outros';
+      byCat[cat] = (byCat[cat] || 0) + (t.valOrig || t.amount || 0);
+    }
+
+    return {
+      periodo: period,
+      qtd: items.length,
+      receitasRealizadas: Number(receitasRealizadas.toFixed(2)),
+      receitasPrevistas: Number(receitasPrevistas.toFixed(2)),
+      despesasRealizadas: Number(despesasRealizadas.toFixed(2)),
+      despesasPrevistas: Number(despesasPrevistas.toFixed(2)),
+      saldoRealizado: Number((receitasRealizadas - despesasRealizadas).toFixed(2)),
+      saldoPrevisto: Number((receitasPrevistas - despesasPrevistas).toFixed(2)),
+      despesasPorCategoria: Object.entries(byCat)
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 6)
+        .map(([categoria, valor]) => ({ categoria, valor: Number(valor.toFixed(2)) })),
+    };
+  };
+
+  const historico3Meses = last3Periods.map(summarizePeriod);
+  const divisor = Math.max(historico3Meses.length, 1);
+  const projecaoReceitas = Number((historico3Meses.reduce((s, m) => s + (m.receitasPrevistas || m.receitasRealizadas), 0) / divisor).toFixed(2));
+  const projecaoDespesas = Number((historico3Meses.reduce((s, m) => s + (m.despesasPrevistas || m.despesasRealizadas), 0) / divisor).toFixed(2));
+  const projecaoSaldo = Number((projecaoReceitas - projecaoDespesas).toFixed(2));
+
+  const currentItems = currentPeriod
+    ? activeTxs.filter((t) => getAnoMes(t) === currentPeriod)
+    : activeTxs;
+  const atualResumo = currentPeriod
+    ? summarizePeriod(currentPeriod)
+    : {
+        periodo: 'Todos',
+        qtd: currentItems.length,
+        receitasRealizadas: Number(currentItems.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.realizedAmount ?? 0), 0).toFixed(2)),
+        receitasPrevistas: Number(currentItems.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0).toFixed(2)),
+        despesasRealizadas: Number(currentItems.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.realizedAmount ?? 0), 0).toFixed(2)),
+        despesasPrevistas: Number(currentItems.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0).toFixed(2)),
+      };
+
+  const pendentesAtual = currentItems
+    .filter((t) => t.type === 'Despesa' && !(typeof isSettledStatus === 'function' && isSettledStatus(t.status)))
+    .map((t) => ({ desc: t.desc, category: t.category, valorRestante: Number((t.amount || 0).toFixed(2)), data: t.date }))
+    .slice(0, 10);
+
+  const maioresDespesasAtuais = currentItems
+    .filter((t) => t.type === 'Despesa')
+    .sort((a, b) => (b.valOrig || b.amount || 0) - (a.valOrig || a.amount || 0))
+    .slice(0, 8)
+    .map((t) => ({ desc: t.desc, category: t.category, valor: Number((t.valOrig || t.amount || 0).toFixed(2)), status: t.status }));
+
+  const extractCount = Array.isArray(cardExtractItems) ? cardExtractItems.length : 0;
+  const fingerprint = `${currentPeriod}|${activeTxs.length}|${atualResumo.receitasRealizadas}|${atualResumo.despesasRealizadas}|${atualResumo.despesasPrevistas}|${extractCount}`;
+
+  return {
+    fingerprint,
+    currentPeriod: currentPeriod || 'Todos',
+    historico3Meses,
+    projecao3Meses: {
+      mesesBase: last3Periods,
+      receitasProjetadas: projecaoReceitas,
+      despesasProjetadas: projecaoDespesas,
+      saldoProjetado: projecaoSaldo,
+    },
+    periodoAtual: atualResumo,
+    pendentesAtual,
+    maioresDespesasAtuais,
+  };
+}
+
+function renderHomeAiInsights(data) {
+  const container = document.getElementById('ai-home-insights');
+  if (!container) return;
+
+  const badgeLabels = {
+    critica: 'Crítica',
+    aviso: 'Aviso',
+    sugestao: 'Sugestão',
+  };
+
+  const projectionHtml = data?.resumoProjecao
+    ? `<div class="ai-insights-projection"><strong>Projeção (3 meses):</strong> ${escapeAiHtml(data.resumoProjecao)}</div>`
+    : '';
+
+  const messages = Array.isArray(data?.mensagens) ? data.mensagens : [];
+  const listHtml = messages.length > 0
+    ? `<div class="ai-insights-list">${messages.map((m) => {
+        const rawType = String(m?.tipo || 'sugestao').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const safeType = rawType === 'critica' || rawType === 'aviso' || rawType === 'sugestao' ? rawType : 'sugestao';
+        const label = badgeLabels[safeType] || 'Sugestão';
+        const titleHtml = m?.titulo ? `<strong>${escapeAiHtml(m.titulo)}</strong>` : '';
+        return `
+          <div class="ai-insight-item">
+            <div class="ai-insight-item-head">
+              <span class="ai-insight-badge is-${safeType}">${label}</span>
+              ${titleHtml}
+            </div>
+            <p>${escapeAiHtml(m?.texto || '')}</p>
+          </div>
+        `;
+      }).join('')}</div>`
+    : '<p class="ai-insights-placeholder">Nenhuma observação gerada para este período.</p>';
+
+  container.innerHTML = `${projectionHtml}${listHtml}`;
+}
+
+async function refreshHomeAiInsights(forceRefresh = false) {
+  const container = document.getElementById('ai-home-insights');
+  const refreshBtn = document.getElementById('ai-home-refresh-btn');
+  if (!container) return;
+
+  if (!Array.isArray(transactions) || transactions.length === 0) {
+    container.innerHTML = '<p class="ai-insights-placeholder">Adicione transações para que o assistente analise seus últimos 3 meses e gere projeções.</p>';
+    return;
+  }
+
+  const ctx = buildHomeInsightsContext();
+  if (!forceRefresh && ctx.fingerprint === lastHomeAiFingerprint) {
+    return;
+  }
+
+  if (!forceRefresh) {
+    try {
+      const cachedRaw = localStorage.getItem(getHomeAiStorageKey());
+      if (cachedRaw) {
+        const cached = JSON.parse(cachedRaw);
+        if (cached?.fingerprint === ctx.fingerprint && cached?.data) {
+          lastHomeAiFingerprint = ctx.fingerprint;
+          renderHomeAiInsights(cached.data);
+          return;
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (homeAiInsightsLoading) return;
+  homeAiInsightsLoading = true;
+  if (refreshBtn) refreshBtn.disabled = true;
+  container.innerHTML = '<p class="ai-insights-placeholder">Analisando os últimos 3 meses e o período atual...</p>';
+
+  const systemPrompt = `Você é um consultor financeiro pessoal direto e prático.
+Analise os dados financeiros do usuário em JSON:
+- "historico3Meses": até 3 meses anteriores com receitas, despesas, saldo e categorias.
+- "projecao3Meses": média projetada de receitas, despesas e saldo baseada nos últimos 3 meses.
+- "periodoAtual": receitas e despesas realizadas e previstas do período selecionado, além de pendências e maiores despesas.
+
+REGRAS DE RESPOSTA (JSON ESTRITO):
+Retorne APENAS um JSON válido com:
+{
+  "resumoProjecao": "1 frase curta com a projeção de receitas x despesas (em R$) baseada nos últimos 3 meses e comparação com o período atual.",
+  "mensagens": [
+    {
+      "tipo": "critica" | "aviso" | "sugestao",
+      "titulo": "Título curto (2 a 5 palavras)",
+      "texto": "Mensagem objetiva, direta ao ponto, citando valores em R$ ou categorias reais do usuário."
+    }
+  ]
+}
+Gere de 2 a 4 mensagens variadas (misturando crítica, aviso e sugestão conforme os dados reais). Seja específico aos números fornecidos.`;
+
+  try {
+    const { parsed } = await requestGeminiJson({
+      systemPrompt,
+      contents: [{ role: 'user', parts: [{ text: JSON.stringify(ctx) }] }],
+      onProgress: (status) => {
+        container.innerHTML = `<p class="ai-insights-placeholder">Analisando os últimos 3 meses e o período atual...<br><small>${escapeAiHtml(status)}</small></p>`;
+      },
+      temperature: 0.3,
+    });
+
+    lastHomeAiFingerprint = ctx.fingerprint;
+    try {
+      localStorage.setItem(getHomeAiStorageKey(), JSON.stringify({ fingerprint: ctx.fingerprint, data: parsed }));
+    } catch (_) {}
+
+    renderHomeAiInsights(parsed);
+  } catch (err) {
+    const fmt = (v) => (typeof formatBRL === 'function' ? formatBRL(v) : `R$ ${Number(v || 0).toFixed(2)}`);
+    const fallbackProjection = `Projeção (últimos ${ctx.projecao3Meses.mesesBase.length || 1} meses): Receitas de ${fmt(ctx.projecao3Meses.receitasProjetadas)} e Despesas de ${fmt(ctx.projecao3Meses.despesasProjetadas)} (saldo projetado de ${fmt(ctx.projecao3Meses.saldoProjetado)}).`;
+    container.innerHTML = `
+      <div class="ai-insights-projection"><strong>Projeção (3 meses):</strong> ${escapeAiHtml(fallbackProjection)}</div>
+      <p class="ai-insights-placeholder">${escapeAiHtml(err.message || 'Não foi possível gerar a análise da IA agora.')}</p>
+    `;
+  } finally {
+    homeAiInsightsLoading = false;
+    if (refreshBtn) refreshBtn.disabled = false;
+  }
+}
+
+window.refreshHomeAiInsights = refreshHomeAiInsights;
+
+document.addEventListener('DOMContentLoaded', () => {
+  initApiKeyModal();
+  const refreshBtn = document.getElementById('ai-home-refresh-btn');
+  if (refreshBtn) {
+    refreshBtn.addEventListener('click', () => refreshHomeAiInsights(true));
+  }
+});

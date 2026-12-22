@@ -33,7 +33,6 @@ const getCurrentAnoMes = () => {
 };
 let selectedPeriod = getCurrentAnoMes();
 
-let savingsChart = null;
 let periodsChart = null;
 let expensesChart = null;
 
@@ -52,9 +51,6 @@ const periodMenu = document.getElementById('period-menu');
 const totalIncomeEl = document.getElementById('total-income');
 const totalExpenseEl = document.getElementById('total-expense');
 const totalBalanceEl = document.getElementById('total-balance');
-const metricSavingsEl = document.getElementById('metric-savings');
-const savingsTitleEl = document.getElementById('savings-title');
-const savingsDescEl = document.getElementById('savings-desc');
 const expenseLegendEl = document.getElementById('expense-legend');
 
 const txForm = document.getElementById('transaction-form');
@@ -926,48 +922,21 @@ function renderSummary() {
   totalExpenseEl.textContent = formatBRL(expense);
   totalBalanceEl.textContent = formatBRL(balance);
 
-  const rawPct = income > 0 ? Math.round((balance / income) * 100) : 0;
-  const clampedPct = Math.max(0, Math.min(100, rawPct));
-  metricSavingsEl.textContent = `${rawPct}%`;
-  savingsTitleEl.textContent = balance >= 0 ? 'Parabéns!' : 'Atenção!';
-  savingsDescEl.textContent =
-    balance >= 0
-      ? `Sua economia neste período é de ${formatBRL(balance)} (${rawPct}% dos ganhos).`
-      : `Suas despesas superaram as receitas em ${formatBRL(Math.abs(balance))}.`;
-
-  renderCharts(list, clampedPct);
+  renderCharts(list);
+  if (typeof window.refreshHomeAiInsights === 'function') {
+    window.refreshHomeAiInsights();
+  }
 }
 
-function renderCharts(periodList, savingsPct) {
+function renderCharts(periodList) {
   if (typeof Chart === 'undefined') return;
 
-  // 1. Anel de Economia
-  if (savingsChart) savingsChart.destroy();
   const themeStyles = getComputedStyle(document.documentElement);
   const trackColor = themeStyles.getPropertyValue('--surface-2').trim() || '#e2e8f0';
   const mutedColor = themeStyles.getPropertyValue('--muted').trim() || '#475569';
   const gridColor = themeStyles.getPropertyValue('--border').trim() || '#e2e8f0';
 
-  savingsChart = new Chart(document.getElementById('chart-savings'), {
-    type: 'doughnut',
-    data: {
-      datasets: [
-        {
-          data: [savingsPct, Math.max(0, 100 - savingsPct)],
-          backgroundColor: [savingsPct > 0 ? '#f59e0b' : '#ef4444', trackColor],
-          borderWidth: 0,
-        },
-      ],
-    },
-    options: {
-      cutout: '76%',
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { display: false }, tooltip: { enabled: false } },
-    },
-  });
-
-  // 2. Despesas por Categoria (Top 6) + Legenda lateral
+  // 1. Despesas por Categoria (Top 6) + Legenda lateral
   const expenseMap = {};
   periodList
     .filter((t) => t.type === 'Despesa' && (t.realizedAmount ?? 0) > 0)
@@ -2291,10 +2260,10 @@ btnLogout.addEventListener('click', () => {
   tokenRenewalPromise = null;
   transactions = [];
   sheetLastRow = 1;
-  if (savingsChart) { savingsChart.destroy(); savingsChart = null; }
   if (periodsChart) { periodsChart.destroy(); periodsChart = null; }
   if (expensesChart) { expensesChart.destroy(); expensesChart = null; }
   if (typeof resetAiChat === 'function') resetAiChat();
+  if (typeof resetHomeAiInsights === 'function') resetHomeAiInsights();
   document.getElementById('nav-btn-ai')?.classList.add('hidden');
   localStorage.removeItem(STORAGE_TOKEN_KEY);
   localStorage.removeItem(STORAGE_EXPIRES_KEY);
