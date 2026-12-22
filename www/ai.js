@@ -1277,8 +1277,57 @@ function resetHomeAiInsights() {
   } catch (_) {}
   const container = document.getElementById('ai-home-insights');
   if (container) {
-    container.innerHTML = '<p class="ai-insights-placeholder">Carregando análise financeira dos últimos 3 meses...</p>';
+    container.innerHTML = '<p class="ai-insights-placeholder">Carregando análise financeira dos últimos 12 meses...</p>';
   }
+}
+
+function buildRecurringPatterns(txList, targetType, limit = 10) {
+  const groups = new Map();
+  for (const t of txList) {
+    if (t.type !== targetType) continue;
+    const normDesc = String(t.desc || t.category || '').trim().toLowerCase();
+    if (!normDesc) continue;
+    const key = `${String(t.category || '').trim().toLowerCase()}|${normDesc}`;
+    const entry = groups.get(key) || {
+      desc: t.desc || t.category,
+      category: t.category || '-',
+      items: [],
+    };
+    entry.items.push(t);
+    groups.set(key, entry);
+  }
+
+  const results = [];
+  for (const g of groups.values()) {
+    const hasRecurringFlag = g.items.some((i) => i.recorrencia || i.gastoFixo);
+    if (g.items.length < 2 && !hasRecurringFlag) continue;
+
+    const sorted = [...g.items].sort((a, b) => String(a.anoMes || '').localeCompare(String(b.anoMes || '')));
+    const values = sorted.map((i) => i.valOrig || i.amount || 0).filter((v) => v > 0);
+    if (values.length === 0) continue;
+
+    const days = sorted
+      .map((i) => parseInt(String(i.date || '').split('/')[0], 10))
+      .filter((d) => Number.isFinite(d) && d >= 1 && d <= 31);
+    const diaMedio = days.length > 0 ? Math.round(days.reduce((s, d) => s + d, 0) / days.length) : null;
+    const valorMedio = Number((values.reduce((s, v) => s + v, 0) / values.length).toFixed(2));
+    const lastItem = sorted[sorted.length - 1];
+
+    results.push({
+      desc: g.desc,
+      category: g.category,
+      ocorrencias: sorted.length,
+      diaTipico: diaMedio,
+      ciclo: lastItem.ciclo || (diaMedio ? (diaMedio <= 15 ? 'Dia 15' : 'Dia 30') : ''),
+      valorMedio,
+      ultimoValor: Number((lastItem.valOrig || lastItem.amount || 0).toFixed(2)),
+      ultimoMes: lastItem.anoMes || '',
+    });
+  }
+
+  return results
+    .sort((a, b) => (b.ocorrencias * b.valorMedio) - (a.ocorrencias * a.valorMedio))
+    .slice(0, limit);
 }
 
 function buildHomeInsightsContext() {
@@ -1293,7 +1342,7 @@ function buildHomeInsightsContext() {
   const historicalCandidates = currentPeriod && typeof selectedPeriod !== 'undefined' && selectedPeriod !== 'Todos'
     ? allPeriods.filter((p) => p < currentPeriod)
     : allPeriods;
-  const last3Periods = (historicalCandidates.length > 0 ? historicalCandidates : allPeriods).slice(-3);
+  const last12Periods = (historicalCandidates.length > 0 ? historicalCandidates : allPeriods).slice(-12);
 
   const summarizePeriod = (period) => {
     const items = activeTxs.filter((t) => getAnoMes(t) === period);
@@ -1325,11 +1374,20 @@ function buildHomeInsightsContext() {
     };
   };
 
-  const historico3Meses = last3Periods.map(summarizePeriod);
-  const divisor = Math.max(historico3Meses.length, 1);
-  const projecaoReceitas = Number((historico3Meses.reduce((s, m) => s + (m.receitasPrevistas || m.receitasRealizadas), 0) / divisor).toFixed(2));
-  const projecaoDespesas = Number((historico3Meses.reduce((s, m) => s + (m.despesasPrevistas || m.despesasRealizadas), 0) / divisor).toFixed(2));
+  const historico12Meses = last12Periods.map(summarizePeriod);
+  const divisor = Math.max(historico12Meses.length, 1);
+  const projecaoReceitas = Number((historico12Meses.reduce((s, m) => s + (m.receitasPrevistas || m.receitasRealizadas), 0) / divisor).toFixed(2));
+  const projecaoDespesas = Number((historico12Meses.reduce((s, m) => s + (m.despesasPrevistas || m.despesasRealizadas), 0) / divisor).toFixed(2));
   const projecaoSaldo = Number((projecaoReceitas - projecaoDespesas).toFixed(2));
+
+  const recent3 = historico12Meses.slice(-3);
+  const recent3Div = Math.max(recent3.length, 1);
+  const mediaDespesasUltimos3Meses = Number((recent3.reduce((s, m) => s + (m.despesasPrevistas || m.despesasRealizadas), 0) / recent3Div).toFixed(2));
+
+  const historicalPeriodSet = new Set(last12Periods);
+  const historicalTxs = activeTxs.filter((t) => historicalPeriodSet.has(getAnoMes(t)));
+  const padroesEntradas = buildRecurringPatterns(historicalTxs, 'Receita', 10);
+  const padroesSaidas = buildRecurringPatterns(historicalTxs, 'Despesa', 12);
 
   const currentItems = currentPeriod
     ? activeTxs.filter((t) => getAnoMes(t) === currentPeriod)
@@ -1345,9 +1403,21 @@ function buildHomeInsightsContext() {
         despesasPrevistas: Number(currentItems.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0).toFixed(2)),
       };
 
+  const entradasAtuais = currentItems
+    .filter((t) => t.type === 'Receita')
+    .map((t) => ({
+      desc: t.desc,
+      category: t.category,
+      valor: Number((t.valOrig || t.amount || 0).toFixed(2)),
+      data: t.date,
+      ciclo: t.ciclo || '',
+      status: t.status || 'Pendente',
+    }))
+    .slice(0, 10);
+
   const pendentesAtual = currentItems
     .filter((t) => t.type === 'Despesa' && !(typeof isSettledStatus === 'function' && isSettledStatus(t.status)))
-    .map((t) => ({ desc: t.desc, category: t.category, valorRestante: Number((t.amount || 0).toFixed(2)), data: t.date }))
+    .map((t) => ({ desc: t.desc, category: t.category, valorRestante: Number((t.amount || 0).toFixed(2)), data: t.date, ciclo: t.ciclo || '' }))
     .slice(0, 10);
 
   const maioresDespesasAtuais = currentItems
@@ -1357,19 +1427,24 @@ function buildHomeInsightsContext() {
     .map((t) => ({ desc: t.desc, category: t.category, valor: Number((t.valOrig || t.amount || 0).toFixed(2)), status: t.status }));
 
   const extractCount = Array.isArray(cardExtractItems) ? cardExtractItems.length : 0;
-  const fingerprint = `${currentPeriod}|${activeTxs.length}|${atualResumo.receitasRealizadas}|${atualResumo.despesasRealizadas}|${atualResumo.despesasPrevistas}|${extractCount}`;
+  const fingerprint = `12m|${currentPeriod}|${activeTxs.length}|${atualResumo.receitasRealizadas}|${atualResumo.despesasRealizadas}|${atualResumo.despesasPrevistas}|${extractCount}`;
 
   return {
     fingerprint,
+    dataHoje: new Date().toLocaleDateString('pt-BR'),
     currentPeriod: currentPeriod || 'Todos',
-    historico3Meses,
-    projecao3Meses: {
-      mesesBase: last3Periods,
+    historico12Meses,
+    projecao12Meses: {
+      mesesBase: last12Periods,
       receitasProjetadas: projecaoReceitas,
       despesasProjetadas: projecaoDespesas,
       saldoProjetado: projecaoSaldo,
+      mediaDespesasUltimos3Meses,
     },
+    padroesEntradas,
+    padroesSaidas,
     periodoAtual: atualResumo,
+    entradasAtuais,
     pendentesAtual,
     maioresDespesasAtuais,
   };
@@ -1386,7 +1461,7 @@ function renderHomeAiInsights(data) {
   };
 
   const projectionHtml = data?.resumoProjecao
-    ? `<div class="ai-insights-projection"><strong>Projeção (3 meses):</strong> ${escapeAiHtml(data.resumoProjecao)}</div>`
+    ? `<div class="ai-insights-projection"><strong>Projeção (12 meses):</strong> ${escapeAiHtml(data.resumoProjecao)}</div>`
     : '';
 
   const messages = Array.isArray(data?.mensagens) ? data.mensagens : [];
@@ -1417,7 +1492,7 @@ async function refreshHomeAiInsights(forceRefresh = false) {
   if (!container) return;
 
   if (!Array.isArray(transactions) || transactions.length === 0) {
-    container.innerHTML = '<p class="ai-insights-placeholder">Adicione transações para que o assistente analise seus últimos 3 meses e gere projeções.</p>';
+    container.innerHTML = '<p class="ai-insights-placeholder">Adicione transações para que o assistente analise seus últimos 12 meses e gere projeções.</p>';
     return;
   }
 
@@ -1443,34 +1518,40 @@ async function refreshHomeAiInsights(forceRefresh = false) {
   if (homeAiInsightsLoading) return;
   homeAiInsightsLoading = true;
   if (refreshBtn) refreshBtn.disabled = true;
-  container.innerHTML = '<p class="ai-insights-placeholder">Analisando os últimos 3 meses e o período atual...</p>';
+  container.innerHTML = '<p class="ai-insights-placeholder">Analisando os últimos 12 meses e o período atual...</p>';
 
   const systemPrompt = `Você é um consultor financeiro pessoal direto e prático.
 Analise os dados financeiros do usuário em JSON:
-- "historico3Meses": até 3 meses anteriores com receitas, despesas, saldo e categorias.
-- "projecao3Meses": média projetada de receitas, despesas e saldo baseada nos últimos 3 meses.
-- "periodoAtual": receitas e despesas realizadas e previstas do período selecionado, além de pendências e maiores despesas.
+- "dataHoje": data atual para situar o momento do mês.
+- "historico12Meses": até 12 meses anteriores com receitas, despesas, saldo e categorias.
+- "projecao12Meses": média projetada de receitas, despesas e saldo baseada nos últimos 12 meses + média dos últimos 3 meses para detectar tendência.
+- "padroesEntradas": histórico de entradas recorrentes (salário, pagamentos, etc.) com dia típico ("diaTipico"), ciclo ("Dia 15"/"Dia 30") e valor médio.
+- "padroesSaidas": histórico de despesas recorrentes/fixas com dia típico, ciclo e valor médio.
+- "periodoAtual", "entradasAtuais", "pendentesAtual" e "maioresDespesasAtuais": situação real do período selecionado (o que já entrou/saiu e o que ainda falta entrar ou vencer).
+
+OBJETIVO DA ANÁLISE:
+Com base no histórico de entradas e saídas (quanto e quando cada pagamento entra e sai), faça previsões futuras dos gastos e despesas, avalie o fluxo de caixa do mês atual e dos próximos meses e aponte riscos reais (ex: contas pendentes antes da próxima entrada prevista, tendência de aumento de gastos frente à média de 12 meses, risco de déficit).
 
 REGRAS DE RESPOSTA (JSON ESTRITO):
 Retorne APENAS um JSON válido com:
 {
-  "resumoProjecao": "1 frase curta com a projeção de receitas x despesas (em R$) baseada nos últimos 3 meses e comparação com o período atual.",
+  "resumoProjecao": "1 frase curta com a projeção de entradas x saídas (em R$) baseada nos últimos 12 meses e o risco/tendência frente ao período atual.",
   "mensagens": [
     {
       "tipo": "critica" | "aviso" | "sugestao",
       "titulo": "Título curto (2 a 5 palavras)",
-      "texto": "Mensagem objetiva, direta ao ponto, citando valores em R$ ou categorias reais do usuário."
+      "texto": "Mensagem objetiva, citando valores em R$, datas/ciclos de entrada ou saída e categorias reais do usuário."
     }
   ]
 }
-Gere de 2 a 4 mensagens variadas (misturando crítica, aviso e sugestão conforme os dados reais). Seja específico aos números fornecidos.`;
+Gere de 2 a 4 mensagens variadas (misturando crítica, aviso e sugestão conforme os dados reais). Seja específico aos números e datas fornecidos.`;
 
   try {
     const { parsed } = await requestGeminiJson({
       systemPrompt,
       contents: [{ role: 'user', parts: [{ text: JSON.stringify(ctx) }] }],
       onProgress: (status) => {
-        container.innerHTML = `<p class="ai-insights-placeholder">Analisando os últimos 3 meses e o período atual...<br><small>${escapeAiHtml(status)}</small></p>`;
+        container.innerHTML = `<p class="ai-insights-placeholder">Analisando os últimos 12 meses e o período atual...<br><small>${escapeAiHtml(status)}</small></p>`;
       },
       temperature: 0.3,
     });
@@ -1483,9 +1564,9 @@ Gere de 2 a 4 mensagens variadas (misturando crítica, aviso e sugestão conform
     renderHomeAiInsights(parsed);
   } catch (err) {
     const fmt = (v) => (typeof formatBRL === 'function' ? formatBRL(v) : `R$ ${Number(v || 0).toFixed(2)}`);
-    const fallbackProjection = `Projeção (últimos ${ctx.projecao3Meses.mesesBase.length || 1} meses): Receitas de ${fmt(ctx.projecao3Meses.receitasProjetadas)} e Despesas de ${fmt(ctx.projecao3Meses.despesasProjetadas)} (saldo projetado de ${fmt(ctx.projecao3Meses.saldoProjetado)}).`;
+    const fallbackProjection = `Projeção (últimos ${ctx.projecao12Meses.mesesBase.length || 1} meses): Receitas de ${fmt(ctx.projecao12Meses.receitasProjetadas)} e Despesas de ${fmt(ctx.projecao12Meses.despesasProjetadas)} (saldo projetado de ${fmt(ctx.projecao12Meses.saldoProjetado)}).`;
     container.innerHTML = `
-      <div class="ai-insights-projection"><strong>Projeção (3 meses):</strong> ${escapeAiHtml(fallbackProjection)}</div>
+      <div class="ai-insights-projection"><strong>Projeção (12 meses):</strong> ${escapeAiHtml(fallbackProjection)}</div>
       <p class="ai-insights-placeholder">${escapeAiHtml(err.message || 'Não foi possível gerar a análise da IA agora.')}</p>
     `;
   } finally {
