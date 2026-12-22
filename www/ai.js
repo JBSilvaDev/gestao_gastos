@@ -1262,6 +1262,7 @@ function initApiKeyModal() {
 const AI_HOME_INSIGHTS_STORAGE_PREFIX = 'gg_ai_home_insights_v1';
 let homeAiInsightsLoading = false;
 let lastHomeAiFingerprint = '';
+let lastHomeAiData = null;
 
 function getHomeAiStorageKey() {
   const email = (localStorage.getItem(typeof STORAGE_EMAIL_KEY !== 'undefined' ? STORAGE_EMAIL_KEY : 'gg_user_email') || '')
@@ -1272,6 +1273,7 @@ function getHomeAiStorageKey() {
 
 function resetHomeAiInsights() {
   lastHomeAiFingerprint = '';
+  lastHomeAiData = null;
   try {
     localStorage.removeItem(getHomeAiStorageKey());
   } catch (_) {}
@@ -1303,31 +1305,48 @@ function buildRecurringPatterns(txList, targetType, limit = 10) {
     if (g.items.length < 2 && !hasRecurringFlag) continue;
 
     const sorted = [...g.items].sort((a, b) => String(a.anoMes || '').localeCompare(String(b.anoMes || '')));
-    const values = sorted.map((i) => i.valOrig || i.amount || 0).filter((v) => v > 0);
+    const values = sorted
+      .map((i) => i.realizedAmount || i.valFinal || i.valOrig || i.amount || 0)
+      .filter((v) => v > 0);
     if (values.length === 0) continue;
 
-    const days = sorted
-      .map((i) => parseInt(String(i.date || '').split('/')[0], 10))
+    const realDays = sorted
+      .map((i) => {
+        const refDate = i.dataPagamento || i.date || '';
+        return parseInt(String(refDate).split('/')[0], 10);
+      })
       .filter((d) => Number.isFinite(d) && d >= 1 && d <= 31);
-    const diaMedio = days.length > 0 ? Math.round(days.reduce((s, d) => s + d, 0) / days.length) : null;
+    const diaTipico = realDays.length > 0 ? Math.round(realDays.reduce((s, d) => s + d, 0) / realDays.length) : null;
     const valorMedio = Number((values.reduce((s, v) => s + v, 0) / values.length).toFixed(2));
     const lastItem = sorted[sorted.length - 1];
+    const lastSettled = [...sorted].reverse().find((i) => i.dataPagamento || i.realizedAmount > 0) || lastItem;
 
     results.push({
       desc: g.desc,
       category: g.category,
       ocorrencias: sorted.length,
-      diaTipico: diaMedio,
-      ciclo: lastItem.ciclo || (diaMedio ? (diaMedio <= 15 ? 'Dia 15' : 'Dia 30') : ''),
+      diaTipicoRecebimentoOuPagamento: diaTipico,
+      ultimaDataReal: lastSettled.dataPagamento || lastSettled.date || '',
+      ciclo: lastItem.ciclo || (diaTipico ? (diaTipico <= 15 ? 'Dia 15' : 'Dia 30') : ''),
       valorMedio,
-      ultimoValor: Number((lastItem.valOrig || lastItem.amount || 0).toFixed(2)),
-      ultimoMes: lastItem.anoMes || '',
+      ultimoValor: Number((lastSettled.realizedAmount || lastSettled.valFinal || lastSettled.valOrig || lastSettled.amount || 0).toFixed(2)),
+      ultimoMes: lastSettled.anoMes || '',
     });
   }
 
   return results
     .sort((a, b) => (b.ocorrencias * b.valorMedio) - (a.ocorrencias * a.valorMedio))
     .slice(0, limit);
+}
+
+function formatInsightsPeriodLabel(period) {
+  if (!period || period === 'Todos') return 'Média Mensal';
+  const parts = String(period).split('-');
+  if (parts.length !== 2) return period;
+  const monthNames = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+  const mIdx = parseInt(parts[1], 10) - 1;
+  const label = monthNames[mIdx] || parts[1];
+  return `${label}/${parts[0]}`;
 }
 
 function buildHomeInsightsContext() {
@@ -1350,6 +1369,10 @@ function buildHomeInsightsContext() {
     const receitasPrevistas = items.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0);
     const despesasRealizadas = items.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
     const despesasPrevistas = items.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0);
+    const despesasFixas = items
+      .filter((t) => t.type === 'Despesa' && (t.gastoFixo || t.recorrencia))
+      .reduce((s, t) => s + (t.valOrig || t.amount || 0), 0);
+    const despesasPontuais = Math.max(0, despesasPrevistas - despesasFixas);
 
     const byCat = {};
     for (const t of items) {
@@ -1365,6 +1388,8 @@ function buildHomeInsightsContext() {
       receitasPrevistas: Number(receitasPrevistas.toFixed(2)),
       despesasRealizadas: Number(despesasRealizadas.toFixed(2)),
       despesasPrevistas: Number(despesasPrevistas.toFixed(2)),
+      despesasFixas: Number(despesasFixas.toFixed(2)),
+      despesasPontuais: Number(despesasPontuais.toFixed(2)),
       saldoRealizado: Number((receitasRealizadas - despesasRealizadas).toFixed(2)),
       saldoPrevisto: Number((receitasPrevistas - despesasPrevistas).toFixed(2)),
       despesasPorCategoria: Object.entries(byCat)
@@ -1378,6 +1403,8 @@ function buildHomeInsightsContext() {
   const divisor = Math.max(historico12Meses.length, 1);
   const projecaoReceitas = Number((historico12Meses.reduce((s, m) => s + (m.receitasPrevistas || m.receitasRealizadas), 0) / divisor).toFixed(2));
   const projecaoDespesas = Number((historico12Meses.reduce((s, m) => s + (m.despesasPrevistas || m.despesasRealizadas), 0) / divisor).toFixed(2));
+  const projecaoFixas = Number((historico12Meses.reduce((s, m) => s + (m.despesasFixas || 0), 0) / divisor).toFixed(2));
+  const projecaoPontuais = Number((historico12Meses.reduce((s, m) => s + (m.despesasPontuais || 0), 0) / divisor).toFixed(2));
   const projecaoSaldo = Number((projecaoReceitas - projecaoDespesas).toFixed(2));
 
   const recent3 = historico12Meses.slice(-3);
@@ -1420,37 +1447,163 @@ function buildHomeInsightsContext() {
     .map((t) => ({ desc: t.desc, category: t.category, valorRestante: Number((t.amount || 0).toFixed(2)), data: t.date, ciclo: t.ciclo || '' }))
     .slice(0, 10);
 
-  const maioresDespesasAtuais = currentItems
+  const despesasDetalhadasAtual = currentItems
     .filter((t) => t.type === 'Despesa')
     .sort((a, b) => (b.valOrig || b.amount || 0) - (a.valOrig || a.amount || 0))
-    .slice(0, 8)
-    .map((t) => ({ desc: t.desc, category: t.category, valor: Number((t.valOrig || t.amount || 0).toFixed(2)), status: t.status }));
+    .slice(0, 35)
+    .map((t) => {
+      const rawExtract = t.uuid && typeof cardItemsByParentUuid === 'object' && cardItemsByParentUuid
+        ? (cardItemsByParentUuid[t.uuid] || [])
+        : [];
+      const extractList = rawExtract.map((it) => ({
+        data: it.date,
+        desc: it.desc,
+        valor: Number((it.amount || 0).toFixed(2)),
+        recorrente: Boolean(it.recorrente),
+        qtdRecorrencia: it.qtdRecorrencia || 0,
+      }));
+      const diaFechamento = rawExtract.find((it) => it.fechamento > 0)?.fechamento || 0;
+      const item = {
+        desc: t.desc,
+        category: t.category,
+        dataVencimento: t.dataPagamento || t.date,
+        ciclo: t.ciclo || '',
+        valorPrevisto: Number((t.valOrig || t.amount || 0).toFixed(2)),
+        valorPago: Number((t.realizedAmount ?? 0).toFixed(2)),
+        valorRestante: Number((t.amount || 0).toFixed(2)),
+        status: t.status || 'Pendente',
+        gastoFixo: Boolean(t.gastoFixo),
+        recorrente: Boolean(t.recorrente),
+      };
+      if (diaFechamento > 0) item.diaFechamento = diaFechamento;
+      if (t.obs) item.obs = t.obs;
+      if (extractList.length > 0) item.extratoCartao = extractList;
+      return item;
+    });
+
+  const historicalTxByUuid = new Map(historicalTxs.filter((t) => t.uuid).map((t) => [t.uuid, t]));
+  const cardGroups = new Map();
+  if (Array.isArray(cardExtractItems)) {
+    for (const it of cardExtractItems) {
+      const parent = historicalTxByUuid.get(it.parentUuid);
+      if (!parent) continue;
+      const cleanDesc = String(it.desc || '').replace(/\s*\(\d+\/\d+\)\s*$/, '').trim();
+      if (!cleanDesc) continue;
+      const key = `${String(parent.desc || parent.category || '').toLowerCase()}|${cleanDesc.toLowerCase()}`;
+      const g = cardGroups.get(key) || {
+        cartao: parent.desc || parent.category,
+        desc: cleanDesc,
+        ocorrencias: 0,
+        somaValor: 0,
+        ultimoValor: 0,
+        ultimoMes: '',
+        recorrente: false,
+        qtdRecorrencia: 0,
+      };
+      g.ocorrencias += 1;
+      g.somaValor += Number(it.amount || 0);
+      if (!g.ultimoMes || String(parent.anoMes || '') >= g.ultimoMes) {
+        g.ultimoMes = parent.anoMes || '';
+        g.ultimoValor = Number((it.amount || 0).toFixed(2));
+        g.recorrente = Boolean(it.recorrente);
+        g.qtdRecorrencia = it.qtdRecorrencia || g.qtdRecorrencia;
+      }
+      cardGroups.set(key, g);
+    }
+  }
+  const padroesExtratoCartao = [...cardGroups.values()]
+    .filter((g) => g.ocorrencias >= 2 || g.recorrente || g.qtdRecorrencia > 0)
+    .map((g) => ({
+      cartao: g.cartao,
+      desc: g.desc,
+      ocorrencias: g.ocorrencias,
+      valorMedio: Number((g.somaValor / g.ocorrencias).toFixed(2)),
+      ultimoValor: g.ultimoValor,
+      ultimoMes: g.ultimoMes,
+      recorrente: g.recorrente,
+      qtdRecorrencia: g.qtdRecorrencia,
+    }))
+    .sort((a, b) => (b.ocorrencias * Math.abs(b.valorMedio)) - (a.ocorrencias * Math.abs(a.valorMedio)))
+    .slice(0, 15);
+
+  const patternByIncomeKey = new Map(
+    padroesEntradas.map((p) => [`${String(p.category || '').toLowerCase()}|${String(p.desc || '').toLowerCase()}`, p])
+  );
+  const entradasJaRealizadas = Number(
+    currentItems
+      .filter((t) => t.type === 'Receita')
+      .reduce((s, t) => s + (t.realizedAmount ?? 0), 0)
+      .toFixed(2)
+  );
+  const entradasPrevistasRestantes = Number(
+    currentItems
+      .filter((t) => t.type === 'Receita' && !(typeof isSettledStatus === 'function' && isSettledStatus(t.status)))
+      .reduce((s, t) => {
+        const rawRemaining = Number(t.amount || 0);
+        if (rawRemaining > 0) return s + rawRemaining;
+        const pKey = `${String(t.category || '').toLowerCase()}|${String(t.desc || t.category || '').toLowerCase()}`;
+        const matched = patternByIncomeKey.get(pKey);
+        return s + (matched ? matched.valorMedio : 0);
+      }, 0)
+      .toFixed(2)
+  );
+  const saidasJaPagas = Number(
+    currentItems
+      .filter((t) => t.type === 'Despesa')
+      .reduce((s, t) => s + (t.realizedAmount ?? 0), 0)
+      .toFixed(2)
+  );
+  const saidasPendentes = Number(
+    currentItems
+      .filter((t) => t.type === 'Despesa' && !(typeof isSettledStatus === 'function' && isSettledStatus(t.status)))
+      .reduce((s, t) => s + Number(t.amount || 0), 0)
+      .toFixed(2)
+  );
+  const totalEntradasEstimado = Number((entradasJaRealizadas + entradasPrevistasRestantes).toFixed(2));
+  const totalSaidasEstimado = Number((saidasJaPagas + saidasPendentes).toFixed(2));
+  const saldoFinalEstimado = Number((totalEntradasEstimado - totalSaidasEstimado).toFixed(2));
 
   const extractCount = Array.isArray(cardExtractItems) ? cardExtractItems.length : 0;
-  const fingerprint = `12m|${currentPeriod}|${activeTxs.length}|${atualResumo.receitasRealizadas}|${atualResumo.despesasRealizadas}|${atualResumo.despesasPrevistas}|${extractCount}`;
+  const fingerprint = `12m-v4|${currentPeriod}|${activeTxs.length}|${atualResumo.receitasRealizadas}|${atualResumo.despesasRealizadas}|${atualResumo.despesasPrevistas}|${extractCount}`;
+  const periodLabel = formatInsightsPeriodLabel(currentPeriod || 'Todos');
 
   return {
     fingerprint,
     dataHoje: new Date().toLocaleDateString('pt-BR'),
     currentPeriod: currentPeriod || 'Todos',
+    periodLabel,
     historico12Meses,
     projecao12Meses: {
       mesesBase: last12Periods,
+      mesesBaseCount: last12Periods.length,
       receitasProjetadas: projecaoReceitas,
       despesasProjetadas: projecaoDespesas,
+      despesasFixasProjetadas: projecaoFixas,
+      despesasPontuaisProjetadas: projecaoPontuais,
       saldoProjetado: projecaoSaldo,
       mediaDespesasUltimos3Meses,
     },
+    previsaoPeriodoAtual: {
+      periodo: periodLabel,
+      entradasJaRealizadas,
+      entradasPrevistasRestantes,
+      totalEntradasEstimado,
+      saidasJaPagas,
+      saidasPendentes,
+      totalSaidasEstimado,
+      saldoFinalEstimado,
+    },
     padroesEntradas,
     padroesSaidas,
+    padroesExtratoCartao,
     periodoAtual: atualResumo,
     entradasAtuais,
     pendentesAtual,
-    maioresDespesasAtuais,
+    despesasDetalhadasAtual,
   };
 }
 
-function renderHomeAiInsights(data) {
+function renderHomeAiInsights(data, ctx = null) {
   const container = document.getElementById('ai-home-insights');
   if (!container) return;
 
@@ -1460,8 +1613,41 @@ function renderHomeAiInsights(data) {
     sugestao: 'Sugestão',
   };
 
-  const projectionHtml = data?.resumoProjecao
-    ? `<div class="ai-insights-projection"><strong>Projeção (12 meses):</strong> ${escapeAiHtml(data.resumoProjecao)}</div>`
+  const fmt = (v) => (typeof formatBRL === 'function' ? formatBRL(v) : `R$ ${Number(v || 0).toFixed(2)}`);
+  const periodLabel = ctx?.periodLabel || formatInsightsPeriodLabel(ctx?.currentPeriod || '');
+  const baseCount = ctx?.projecao12Meses?.mesesBaseCount || 0;
+  const forecast = ctx?.previsaoPeriodoAtual;
+
+  const forecastGridHtml = forecast
+    ? `<div class="ai-forecast-grid">
+        <div class="ai-forecast-cell">
+          <small>Entradas (${escapeAiHtml(periodLabel)})</small>
+          <strong class="income-text">${escapeAiHtml(fmt(forecast.totalEntradasEstimado))}</strong>
+          <span>A receber: ${escapeAiHtml(fmt(forecast.entradasPrevistasRestantes))}</span>
+        </div>
+        <div class="ai-forecast-cell">
+          <small>Saídas (${escapeAiHtml(periodLabel)})</small>
+          <strong class="expense-text">${escapeAiHtml(fmt(forecast.totalSaidasEstimado))}</strong>
+          <span>A pagar: ${escapeAiHtml(fmt(forecast.saidasPendentes))}</span>
+        </div>
+        <div class="ai-forecast-cell">
+          <small>Saldo estimado</small>
+          <strong class="${forecast.saldoFinalEstimado >= 0 ? 'income-text' : 'expense-text'}">${escapeAiHtml(fmt(forecast.saldoFinalEstimado))}</strong>
+          <span>Fixas méd.: ${escapeAiHtml(fmt(ctx?.projecao12Meses?.despesasFixasProjetadas || 0))}</span>
+        </div>
+      </div>`
+    : '';
+
+  const headerLabel = baseCount > 0
+    ? `Projeção mensal (${periodLabel} • base ${baseCount} ${baseCount === 1 ? 'mês' : 'meses'})`
+    : `Projeção mensal (${periodLabel})`;
+
+  const projectionHtml = (data?.resumoProjecao || forecastGridHtml)
+    ? `<div class="ai-insights-projection">
+        <div class="ai-insights-proj-title"><strong>${escapeAiHtml(headerLabel)}</strong></div>
+        ${forecastGridHtml}
+        ${data?.resumoProjecao ? `<p class="ai-insights-proj-text">${escapeAiHtml(data.resumoProjecao)}</p>` : ''}
+      </div>`
     : '';
 
   const messages = Array.isArray(data?.mensagens) ? data.mensagens : [];
@@ -1498,6 +1684,7 @@ async function refreshHomeAiInsights(forceRefresh = false) {
 
   const ctx = buildHomeInsightsContext();
   if (!forceRefresh && ctx.fingerprint === lastHomeAiFingerprint) {
+    if (lastHomeAiData) renderHomeAiInsights(lastHomeAiData, ctx);
     return;
   }
 
@@ -1508,7 +1695,8 @@ async function refreshHomeAiInsights(forceRefresh = false) {
         const cached = JSON.parse(cachedRaw);
         if (cached?.fingerprint === ctx.fingerprint && cached?.data) {
           lastHomeAiFingerprint = ctx.fingerprint;
-          renderHomeAiInsights(cached.data);
+          lastHomeAiData = cached.data;
+          renderHomeAiInsights(cached.data, ctx);
           return;
         }
       }
@@ -1522,25 +1710,28 @@ async function refreshHomeAiInsights(forceRefresh = false) {
 
   const systemPrompt = `Você é um consultor financeiro pessoal direto e prático.
 Analise os dados financeiros do usuário em JSON:
-- "dataHoje": data atual para situar o momento do mês.
-- "historico12Meses": até 12 meses anteriores com receitas, despesas, saldo e categorias.
-- "projecao12Meses": média projetada de receitas, despesas e saldo baseada nos últimos 12 meses + média dos últimos 3 meses para detectar tendência.
-- "padroesEntradas": histórico de entradas recorrentes (salário, pagamentos, etc.) com dia típico ("diaTipico"), ciclo ("Dia 15"/"Dia 30") e valor médio.
-- "padroesSaidas": histórico de despesas recorrentes/fixas com dia típico, ciclo e valor médio.
-- "periodoAtual", "entradasAtuais", "pendentesAtual" e "maioresDespesasAtuais": situação real do período selecionado (o que já entrou/saiu e o que ainda falta entrar ou vencer).
+- "dataHoje" e "periodLabel": data atual e período analisado (ex: Dez/2026).
+- "historico12Meses": até 12 meses anteriores com receitas, despesas totais, "despesasFixas" (fixas/recorrentes) vs "despesasPontuais" (eventuais/"outros"), saldo e categorias.
+- "projecao12Meses": média mensal projetada (base 12 meses) separando "despesasFixasProjetadas" e "despesasPontuaisProjetadas", além de "mediaDespesasUltimos3Meses".
+- "previsaoPeriodoAtual": previsão consolidada de quanto ainda vai entrar ("entradasPrevistasRestantes"), quanto ainda vai sair ("saidasPendentes"), totais estimados e "saldoFinalEstimado" para o período atual.
+- "padroesEntradas" e "padroesSaidas": histórico de entradas e saídas recorrentes com "diaTipicoRecebimentoOuPagamento" (data real), ciclo e valor médio.
+- "padroesExtratoCartao", "entradasAtuais", "pendentesAtual" e "despesasDetalhadasAtual": detalhes reais das contas, "diaFechamento"/"dataVencimento" de faturas, "obs" e compras individuais/parcelas em "extratoCartao".
 
 OBJETIVO DA ANÁLISE:
-Com base no histórico de entradas e saídas (quanto e quando cada pagamento entra e sai), faça previsões futuras dos gastos e despesas, avalie o fluxo de caixa do mês atual e dos próximos meses e aponte riscos reais (ex: contas pendentes antes da próxima entrada prevista, tendência de aumento de gastos frente à média de 12 meses, risco de déficit).
+1. Avalie a previsão de entradas x saídas de "previsaoPeriodoAtual" (considerando o que já entrou/saiu e o que falta entrar/vencer) frente à média histórica de 12 meses (fixos vs pontuais).
+2. Diga claramente se há **risco de quebrar/déficit** no período (ou descasamento de datas antes da próxima entrada prevista em "padroesEntradas") OU se há **folga para reserva de emergência / investimentos**, sugerindo um valor realista em R$ que pode ser guardado sem comprometer as contas pendentes.
+3. Quando uma entrada pendente em "entradasAtuais" estiver com valor 0, use "padroesEntradas" para estimar valor e dia real de recebimento.
+4. Considere "diaFechamento" e "dataVencimento" das faturas e cite compras/parcelas específicas de "extratoCartao" quando relevantes.
 
 REGRAS DE RESPOSTA (JSON ESTRITO):
 Retorne APENAS um JSON válido com:
 {
-  "resumoProjecao": "1 frase curta com a projeção de entradas x saídas (em R$) baseada nos últimos 12 meses e o risco/tendência frente ao período atual.",
+  "resumoProjecao": "1 frase curta resumindo o cenário do período (se fecha no azul com margem para reserva/investimento ou se há risco de aperto/déficit frente às médias fixa e pontual).",
   "mensagens": [
     {
       "tipo": "critica" | "aviso" | "sugestao",
       "titulo": "Título curto (2 a 5 palavras)",
-      "texto": "Mensagem objetiva, citando valores em R$, datas/ciclos de entrada ou saída e categorias reais do usuário."
+      "texto": "Mensagem objetiva, citando valores em R$, datas de entrada/saída, risco de caixa ou valor sugerido para reserva/investimento."
     }
   ]
 }
@@ -1557,18 +1748,20 @@ Gere de 2 a 4 mensagens variadas (misturando crítica, aviso e sugestão conform
     });
 
     lastHomeAiFingerprint = ctx.fingerprint;
+    lastHomeAiData = parsed;
     try {
       localStorage.setItem(getHomeAiStorageKey(), JSON.stringify({ fingerprint: ctx.fingerprint, data: parsed }));
     } catch (_) {}
 
-    renderHomeAiInsights(parsed);
+    renderHomeAiInsights(parsed, ctx);
   } catch (err) {
     const fmt = (v) => (typeof formatBRL === 'function' ? formatBRL(v) : `R$ ${Number(v || 0).toFixed(2)}`);
-    const fallbackProjection = `Projeção (últimos ${ctx.projecao12Meses.mesesBase.length || 1} meses): Receitas de ${fmt(ctx.projecao12Meses.receitasProjetadas)} e Despesas de ${fmt(ctx.projecao12Meses.despesasProjetadas)} (saldo projetado de ${fmt(ctx.projecao12Meses.saldoProjetado)}).`;
-    container.innerHTML = `
-      <div class="ai-insights-projection"><strong>Projeção (12 meses):</strong> ${escapeAiHtml(fallbackProjection)}</div>
-      <p class="ai-insights-placeholder">${escapeAiHtml(err.message || 'Não foi possível gerar a análise da IA agora.')}</p>
-    `;
+    const fallbackProjection = `Média (base ${ctx.projecao12Meses.mesesBaseCount || 1}m): Entradas ${fmt(ctx.projecao12Meses.receitasProjetadas)} • Saídas ${fmt(ctx.projecao12Meses.despesasProjetadas)} (Fixas ${fmt(ctx.projecao12Meses.despesasFixasProjetadas)} + Pontuais ${fmt(ctx.projecao12Meses.despesasPontuaisProjetadas)}).`;
+    renderHomeAiInsights({ resumoProjecao: fallbackProjection, mensagens: [] }, ctx);
+    const errP = document.createElement('p');
+    errP.className = 'ai-insights-placeholder';
+    errP.textContent = err.message || 'Não foi possível gerar a análise da IA agora.';
+    container.appendChild(errP);
   } finally {
     homeAiInsightsLoading = false;
     if (refreshBtn) refreshBtn.disabled = false;
