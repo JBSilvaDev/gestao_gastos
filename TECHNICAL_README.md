@@ -8,23 +8,24 @@ Aplicativo mobile de gestão de gastos desenvolvido com **Capacitor** (`@capacit
 
 ```mermaid
 flowchart TD
-    A[Usuário / Dispositivo] -->|Login Google OAuth 2.0| B[Google Identity Services]
+    A[Usuário / Dispositivo] -->|Login Google OAuth / SocialLogin| B[GSI / BiometricAuthNative]
     B -->|Access Token| C[App Web / Capacitor www/]
     C -->|GET / PUT / POST| D[Google Sheets API v4]
-    D -->|Persistência em Nuvem| E[(Planilha Base_Dados)]
+    D -->|Persistência em Nuvem| E[(Aba Base_Dados)]
+    D -->|Itens Filhos / Parcelas| E2[(Aba Extrato_Cartao)]
 
     subgraph App Front-end
         C --> F[Gerenciador de Estado local]
-        F --> G[Renderizador de UI - Dashboard / Transações]
-        F --> H[Módulo de Replicação de Recorrência]
-        F --> I[Módulo de Pagamentos / Quitação]
-        F --> J[Assistente de IA - Gemini ai.js]
+        F --> G[Renderizador de UI - Dashboard / Transações / Sobre]
+        F --> H[Replicação Base e Extrato de Cartão]
+        F --> I[Módulo de Pagamentos / Quitação / Parcial]
+        F --> J[Assistente de IA & Insights 12m - ai.js]
     end
 
     J -->|Busca Chaves| K[(Aba API_Keys)]
-    J -->|Fallback de Modelos| L[Google Gemini API]
-    L -->|Ações Estruturadas JSON| J
-    J -->|insert / update / deactivate| D
+    J -->|Fallback de Modelos + Chaves| L[Google Gemini API]
+    L -->|JSON Estruturado| J
+    J -->|insert / update / add_to_existing / deactivate| D
 ```
 
 ---
@@ -32,13 +33,14 @@ flowchart TD
 ## 2. Estrutura de Arquivos
 
 - `www/`: código-fonte web do aplicativo (`webDir` do Capacitor).
-  - `www/index.html`: layout responsivo, modais, navegação por abas e scripts CDN (Google GSI, Chart.js).
-  - `www/app.js`: lógica de autenticação, integração com Google Sheets API v4, gráficos Chart.js, cálculo de resumos e gerenciamento de transações.
-  - `www/ai.js`: módulo de inteligência artificial financeira com busca de chaves de API, fallback entre modelos Gemini e execução automática de ações (`insert`, `update`, `deactivate`).
-  - `www/styles.css`: estilos de UI, tema claro (`:root`) e escuro (`[data-theme="dark"]`) com tokens semânticos de contraste, botões, modais e componentes responsivos.
+  - `www/index.html`: layout responsivo, modais, navegação por abas (Dashboard, Transações, Formulário, IA, Sobre) e scripts CDN (Google GSI, Chart.js 4.4.7).
+  - `www/app.js`: lógica de autenticação (GSI web e `SocialLogin` / `BiometricAuthNative` nativos), integração com Google Sheets API v4, extrato e recorrência/parcelamento de cartão, gráficos Chart.js e gerenciamento de transações.
+  - `www/ai.js`: módulo de inteligência artificial financeira (chat multimodal + insights da tela inicial com projeção de 12 meses), busca de chaves na aba `API_Keys`, fallback entre modelos Gemini e execução automática de ações estruturadas.
+  - `www/styles.css`: estilos de UI, tema claro (`:root`) e escuro (`[data-theme="dark"]`) com tokens semânticos de contraste, cards de insights, menu do usuário, botões, modais e componentes responsivos.
+  - `www/icon.svg`: ícone vetorial base utilizado como favicon web e como origem na geração dos ícones Android no CI.
 - `android/`: projeto nativo Android gerado e sincronizado pelo Capacitor.
 - `capacitor.config.json`: configurações do Capacitor (`appId: com.gestaogastos.app`, `appName: Gestão de Gastos`).
-- `.github/workflows/build-apk.yml`: pipeline CI/CD de build automático do APK Android via GitHub Actions, com upload em Artifacts e publicação automática na aba **Releases** (`gestao-gastos.apk`).
+- `.github/workflows/build-apk.yml`: pipeline CI/CD de build e assinatura do APK Release Android via GitHub Actions, com geração de ícones, upload em Artifacts e publicação automática na aba **Releases** (`gestao-gastos.apk`).
 - `EXTRAS_MD/`: guias auxiliares de infraestrutura:
   - `GOOGLE_CLOUD_OAUTH.md`: guia de configuração do projeto Google Cloud Console e escopos OAuth.
   - `KEYSTORE_GUIDE.md`: guia para geração e assinatura de Keystore Android para distribuição.
@@ -83,19 +85,22 @@ Mapeamento de chaves individuais do Google Gemini por usuário:
 | **B** | `API_Key` | String | Chave de API da Google AI Studio individual do usuário. |
 
 ### 3.3. Aba `Extrato_Cartao` (Itens Filhos do Cartão de Crédito)
-Criada automaticamente pelo app (`ensureCardExtractSheet`) na primeira gravação caso ainda não exista. Armazena as compras individuais vinculadas ao `UUID` da fatura pai em `Base_Dados` (colunas A a I):
+Criada automaticamente pelo app (`ensureCardExtractSheet`) na primeira gravação caso ainda não exista. Armazena compras individuais, entradas/abatimentos (valores negativos), recorrências e parcelas vinculadas ao `UUID` da fatura pai em `Base_Dados` (colunas A a L, definidas em `CARD_EXTRACT_HEADERS`):
 
 | Coluna | Campo | Tipo | Descrição |
 | :---: | :--- | :---: | :--- |
-| **A** | `UUID` | String | Identificador único do item filho. |
+| **A** | `UUID` | String | Identificador único do item filho (compartilhado entre parcelas/ocorrências da mesma série). |
 | **B** | `Parent_UUID` | String | `UUID` do lançamento pai na aba `Base_Dados`. |
-| **C** | `Data` | String | Data da compra (`DD/MM/YYYY`). |
-| **D** | `Descrição` | String | Descrição da compra no cartão. |
-| **E** | `Valor` | Number | Valor individual da compra. |
-| **F** | `Ativo` | Boolean | `TRUE` (ativo) ou `FALSE` (exclusão lógica). |
-| **G** | `Created_At` | String | Data/hora de criação. |
-| **H** | `Updated_At` | String | Data/hora da última atualização. |
-| **I** | `Created_By` | String | E-mail do usuário responsável. |
+| **C** | `Data` | String | Data da compra/abatimento (`DD/MM/YYYY`). |
+| **D** | `Descrição` | String | Descrição do item no cartão (inclui sufixo `(i/N)` em parcelas). |
+| **E** | `Valor` | Number | Valor individual (positivo para compras/`Saída`, negativo para abatimentos/estornos/`Entrada`). |
+| **F** | `Recorrente` | Boolean | `TRUE` se o item deve replicar no mês seguinte (contínuo ou parcela ainda não finalizada). |
+| **G** | `Qtd_Recorrencia` | Number | `0`/vazio para recorrência contínua; `2` a `120` para total de parcelas. |
+| **H** | `Fechamento` | Number | Dia de fechamento da fatura (`1` a `31`) usado no direcionamento de novas compras. |
+| **I** | `Ativo` | Boolean | `TRUE` (ativo) ou `FALSE` (exclusão lógica). |
+| **J** | `Created_At` | String | Data/hora de criação. |
+| **K** | `Updated_At` | String | Data/hora da última atualização. |
+| **L** | `Created_By` | String | E-mail do usuário responsável. |
 
 ---
 
@@ -104,47 +109,60 @@ Criada automaticamente pelo app (`ensureCardExtractSheet`) na primeira gravaçã
 ### 🤖 Módulo de Inteligência Artificial Gemini (`www/ai.js`)
 - **Busca Dinâmica de Chaves & Validação de Duplicidade:** O app recupera a chave de API cadastrada para o e-mail do usuário logado na aba `API_Keys` e impede o cadastro duplicado da mesma chave.
 - **Transmissão Segura de Chaves:** As chaves de API da Gemini API são enviadas via cabeçalho HTTP `x-goog-api-key` em vez de query string na URL, evitando exposição do token em logs de rede.
-- **Fallback Automático entre Modelos:** Tenta realizar a chamada na API do Google Gemini utilizando em sequência a lista de modelos:
+- **Requisição Compartilhada & Fallback Automático entre Modelos e Chaves (`requestGeminiJson`):** Timeout de `45s` via `AbortController`, envio da chave no header `x-goog-api-key`, pulo imediato em `HTTP 404` e mensagens amigáveis para `HTTP 503` (alta demanda) e `HTTP 401/403` (autenticação). Reporta progresso em tempo real via callback `onProgress` exibindo o modelo e a chave em tentativa (`#k/N`). Sequência de modelos (`AI_MODELS`):
   1. `gemini-3.5-flash-lite`
   2. `gemini-4-hydrogen`
   3. `gemini-3.8-flash`
   4. `gemini-decision-2`
   5. `gemini-2.5-flash-lite`
+- **Insights da Tela Inicial (`refreshHomeAiInsights`, `buildHomeInsightsContext`, `buildRecurringPatterns`, `renderHomeAiInsights`):**
+  - Analisa até os **12 meses anteriores** (`historico12Meses` / `projecao12Meses`), separando `despesasFixas` de `despesasPontuais` e calculando `mediaDespesasUltimos3Meses`.
+  - Consolida `previsaoPeriodoAtual` (entradas e saídas realizadas + pendentes + saldo final estimado) e estima receitas pendentes com valor `0` usando `padroesEntradas`.
+  - Utiliza a **data real de pagamento/recebimento** (`dataPagamento || date`) em `buildRecurringPatterns` para identificar `diaTipicoRecebimentoOuPagamento` e `ultimaDataReal`.
+  - Inclui `diaFechamento`, `dataVencimento` (`dataPagamento || date`), `obs` e `extratoCartao` em `despesasDetalhadasAtual`, além de recorrências de cartão em `padroesExtratoCartao`.
+  - Cache em `localStorage` (`gg_ai_home_insights_v1_<email>`) invalidado por fingerprint (`12m-v4|...`), exibindo progresso de fallback de modelos e chaves durante a geração e resumo estatístico de fallback em caso de falha da API.
+  - Limpo automaticamente no logout via `resetHomeAiInsights()`.
 - **Controle de Sessão e UX:**
   - **Screen Wake Lock API:** Solicita `navigator.wakeLock.request('screen')` durante requisições de IA para impedir o bloqueio de tela do dispositivo.
-  - **Notificações de Conclusão:** Dispara `Notification` do navegador/sistema (`notifyActionFinished`) ao concluir ações na planilha.
-  - **Entrada de Áudio:** Suporte a captura de voz via microfone (`MediaRecorder`) para envio de áudio e comandos por voz.
+  - **Notificações de Conclusão:** Usa `Capacitor.Plugins.LocalNotifications` quando disponível ou `Notification` web (`notifyActionFinished`) ao concluir ações na planilha.
+  - **Entrada de Áudio:** Captura de voz por long-press (`MediaRecorder`, mínimo `400ms`) com fallback de constraints (`echoCancellation/noiseSuppression/autoGainControl: false` → `{ audio: true }`) para compatibilidade com Android WebView.
+  - **Renderização Segura em Markdown (`renderAiMarkdown`):** Sanitiza HTML e formata títulos, negrito, itálico, código inline/bloco, listas e citações.
 - **Execução de Ações Estruturadas (`executeAiActions`):**
   - `insert`: adiciona novos lançamentos na planilha respeitando a inserção via `insertDimension`, com suporte a recorrência, parcelamento, dia de fechamento e cálculo real da fatura.
-  - `add_to_existing`: soma `addAmount` ao `Valor_Original` (Coluna H) de uma fatura/despesa pendente existente e registra um item filho na aba `Extrato_Cartao` via `addCardExtractItem` (mantendo `Observação` do pai limpa). Caso o usuário não informe o cartão, o prompt instrui o modelo a perguntar antes de agir.
+  - `add_to_existing` / `add_to_existing_batch`: agrupa múltiplos lançamentos/extrato colado para o mesmo `rowIndex`, soma `addAmount` ao `Valor_Original` (Coluna H) e grava os itens filhos em lote na aba `Extrato_Cartao` via `addCardExtractItemsBatch`. Suporta `isEntry: true` (valor negativo para pagamento antecipado, estorno ou abatimento), `recorrente` e `qtdRecorrencia` (`>= 2` cria parcelas via `createInstallmentCardExtractItems`). Direciona compras feitas em/após o dia de fechamento para a fatura do mês seguinte.
   - `update`: atualiza colunas de lançamentos existentes com base no `rowIndex`.
   - `deactivate`: realiza exclusão lógica alterando `Ativo` para `FALSE`.
-- **Contexto de Pendências (`buildSpreadsheetContext`):** Inclui `despesasPendentes` com todas as despesas ativas não quitadas para identificação precisa de cartões em aberto independentemente do período selecionado.
-- **Persistência de Chat e Janela de Contexto (`www/ai.js`):** As mensagens exibidas no chat ficam persistidas no `localStorage` do dispositivo (chave `gg_ai_chat_v1_<email>`), enquanto o histórico enviado ao Gemini é limitado às 5 últimas mensagens (`AI_CONTEXT_HISTORY_LIMIT = 5`) para economizar tokens.
+- **Contexto de Pendências (`buildSpreadsheetContext`):** Inclui `despesasPendentes` com todas as despesas ativas não quitadas (e seus respectivos `itensExtrato`) para identificação precisa de cartões em aberto independentemente do período selecionado.
+- **Persistência de Chat e Janela de Contexto (`www/ai.js`):** Até 100 mensagens exibidas (`AI_MAX_STORED_DISPLAY_MSGS = 100`) ficam persistidas no `localStorage` do dispositivo (chave `gg_ai_chat_v1_<email>`), enquanto o histórico enviado ao Gemini é limitado às 5 últimas mensagens (`AI_CONTEXT_HISTORY_LIMIT = 5`) para economizar tokens.
 - **Mapeamento de Índices Absolutos:** Mapeamento rigoroso do `rowIndex` para evitar deslocamento de linhas durante execuções concorrentes de IA e atualizações em lote.
 
 ### 🛡️ Segurança e Prevenção contra XSS
 - **Sanitização de HTML (`escapeHtml`):** Todos os dados dinâmicos renderizados na interface (descrições, categorias, tipo e datas de lançamentos) passam por sanitização prévia para evitar injeções XSS no DOM.
 
-### 🔐 Autenticação OAuth 2.0 e Prevenção de Race Condition
-- **Gestão Concorrente de Tokens:** Utilização de controle assíncrono para inicialização e renovação do `accessToken`, impedindo race conditions em requisições disparadas em paralelo antes da conclusão da autenticação.
+### 🔐 Autenticação OAuth 2.0, Login Nativo, Biometria e Prevenção de Race Condition
+- **Gestão Concorrente de Tokens (`renewTokenInPlace`):** Utilização de `tokenRenewalPromise` para inicialização e renovação do `accessToken`, impedindo race conditions em requisições disparadas em paralelo antes da conclusão da autenticação.
+- **Login Nativo Android (`loginWithNativeGoogle`):** Em plataforma nativa Capacitor, utiliza `Capacitor.Plugins.SocialLogin` (`@capgo/capacitor-social-login`) para obter o access token Google com os escopos necessários.
+- **Desbloqueio Biométrico (`getBiometricPlugin`, `unlockWithBiometrics`, `promptBiometricAuth`):** Usa a bridge `BiometricAuthNative` (com fallback para `BiometricAuth`) do plugin `@aparajita/capacitor-biometric-auth`, invocando `internalAuthenticate` (fallback `authenticate`) com `allowDeviceCredential: true`.
+- **Privacidade Inicial:** `hideValues = true` por padrão ao abrir o aplicativo.
 
-### 🔄 Replicação de Recorrência (`replicateRecurringTransactions`)
-- Ao carregar lançamentos, o app verifica se há lançamentos com `Recorrencia = TRUE` em meses anteriores que ainda não existem no mês atual.
-- As novas linhas são inseridas na planilha usando o método `insertDimension` da Google Sheets API v4 para expandir dinamicamente a tabela formatada.
-- A linha de origem tem a coluna `Recorrencia` atualizada para `FALSE` para evitar duplicações.
+### 🔄 Replicação de Recorrência (`replicateRecurringTransactions` e `replicateCardExtractRecurring`)
+- **Base Principal (`Base_Dados`):** Ao carregar lançamentos, o app verifica registros com `Recorrencia = TRUE` em meses anteriores que ainda não existem no mês atual, expande a tabela via `insertDimension` e marca `Recorrencia = FALSE` na origem.
+- **Extrato do Cartão (`Extrato_Cartao`):** Após `loadCardExtractItems()`, `replicateCardExtractRecurring` replica itens recorrentes contínuos (`Qtd_Recorrencia = 0`) e parcelas não concluídas (`currentCount < Qtd_Recorrencia`) para a fatura do mês atual (criando-a via `createNextCardInvoice` se necessário, com ajuste automático de `rowIndex` em memória dos registros empurrados para baixo pelo `insertDimension`) e recalcula o `Valor_Original` do pai.
+- **Propagação e Parcelamento:** `createInstallmentCardExtractItems` gera todas as `N` parcelas (`2..120`) respeitando o dia de `fechamento`; `propagateContinuousRecurringToExistingInvoices` propaga assinaturas contínuas para faturas futuras já criadas.
 
 ### 💳 Quitação, Reversão, Exclusão e Acúmulo em Cartão (`informPayment`, `revertPayment`, `deleteTransaction`, `saveTransaction`)
-- **Gastos no Cartão de Crédito (Pai + Extrato de Itens Filhos):** O acúmulo de compras em faturas de cartão de crédito é realizado via assistente de IA (`add_to_existing`) ou diretamente pelo modal de extrato do cartão (`#view-modal`). Ao registrar uma compra, o valor é somado ao `Valor_Original` (Coluna H) do item pai na `Base_Dados` e o detalhe da compra é gravado como um registro filho na aba `Extrato_Cartao` (vinculado por `Parent_UUID`), sem poluir a coluna `Observação`.
+- **Gastos, Entradas e Séries no Cartão de Crédito:** O extrato do cartão (`#view-modal`) suporta `Saída` (compra, valor positivo) e `Entrada` (abatimento/estorno/pagamento antecipado, valor negativo). Créditos do extrato são somados ao `realizedAmount` do lançamento pai. Ao definir/alterar `#view-extract-closing-day`, a coluna `H` (`Fechamento`) é atualizada em lote nas faturas atual e futuras do mesmo cartão.
+- **Edição e Exclusão em Lote de Parcelados/Recorrentes:** Ao editar (`updateCardExtractItemsBatch`) ou excluir (`deleteCardExtractItemsBatch`) um item que pertence a uma série com o mesmo `UUID`, **todos os itens parcelados/recorrentes com aquele `UUID`** são atualizados (incluindo deslocamento de datas, descrição e recálculo de parcelas) ou desativados logicamente em conjunto, recalculando o `Valor_Original` de todas as faturas pai afetadas via `computeParentValOrigFromExtract` e `updateParentValOrig`. Se um item simples for convertido em parcelado e sua 1ª parcela pertencer a outro mês devido ao fechamento, o app remove o item da fatura atual e recria a série a partir do mês correto.
 - **Quitação e Pagamento Parcial:** Atualiza as colunas `Valor_Final` (Coluna I), `Status` (Coluna K), `Data_Pagamento` (Coluna N) e `Updated_At` (Coluna R) via `batchUpdate`. Para despesas (`Saída`), `Valor_Final` acumula o total já pago; se a diferença (`Valor_Original - Valor_Final`) for maior que zero, o `Status` permanece `Pendente`, o app exibe o saldo devedor restante na lista de pendentes e adiciona automaticamente `Parcial (MM/YY) R$ 0,00` na `Observação` (Coluna L). O item só muda para `Pago` quando a diferença é zerada (`<= 0`).
-- **Cálculo de Saldo Realizado (`renderSummary`, `renderCharts`):** O saldo da tela inicial e os gráficos consideram exclusivamente `realizedAmount` (receitas com status `Recebido` e despesas já pagas, incluindo o valor efetivamente pago em pagamentos parciais), de modo que pendências não pagas não alteram o saldo.
+- **Cálculo de Saldo Realizado e Gráficos (`renderSummary`, `renderCharts`):** O saldo da tela inicial e os gráficos (**Principais despesas** — rosca Top 6 — e **Receitas vs Despesas por período** — barras diárias no mês ou mensais em `Todos`) consideram exclusivamente `realizedAmount` (receitas `Recebido`, despesas pagas/parciais e créditos no extrato de cartão).
 - **Reversão:** Limpa `Valor_Final` e `Data_Pagamento`, retornando o `Status` para `Pendente`.
-- **Visualização de Detalhes e Extrato (`viewTransaction` / `#view-modal`):** Exibe modal com nome, valor (destacando valor original e já pago em caso de pagamento parcial), seção **Extrato do Cartão** (com opção de adicionar, editar e excluir itens filhos recalculando o `Valor_Original` do pai via `updateParentValOrig`) e observações separadas por `|` renderizadas em lista numerada.
+- **Visualização de Detalhes e Extrato (`viewTransaction` / `#view-modal`):** Exibe modal com nome, seletor de data de fechamento (para cartões), valor (destacando valor original e já pago em caso de pagamento parcial), seção **Extrato do Cartão** (CRUD completo com tipo, recorrência e parcelas) e observações separadas por `|` ou quebra de linha renderizadas em lista numerada.
 - **Exclusão Lógica e Modal Assíncrono:** Exibe modal personalizado de confirmação (`askDeleteConfirmation`) baseado em `Promise`. Ao confirmar, atualiza a coluna `Ativo` (Coluna P) para `FALSE` e grava `Updated_At` (Coluna R). O app ignora qualquer linha com `Ativo = FALSE` na leitura.
 
 ### 📱 Ajustes de Layout, Animações e Navegação por Gestos
 - **Respeito a Telas com Notch (`styles.css`):** Uso de `env(safe-area-inset-top)` e `env(safe-area-inset-bottom)` no cabeçalho e na barra de navegação inferior para perfeita renderização em aparelhos modernos.
 - **Barra Inferior Animada (`.nav-indicator` & `updateNavIndicator`):** Indicador deslizante posicionado dinamicamente sobre a aba ativa via `offsetLeft`/`offsetWidth` e `transform: translateX(...)`, com recálculo automático em `resize` e ao exibir/ocultar a aba da IA (`updateAiTabVisibility`).
+- **Menu do Usuário (`.user-menu`):** Dropdown com ícones SVG inline, divisor (`role="separator"`) e itens em linha única (`Incluir Chave de API`, `Sobre`, `Sair`). No logout, limpa tokens, cache de chat da IA e cache de insights da tela inicial.
 - **Tela Sobre (`#tab-about` & `renderAboutUserInfo`):** View centralizada sem card externo (seguindo o padrão visual do app), acessível pelo menu do usuário (`#btn-about`), exibindo dados do usuário autenticado (`STORAGE_NAME_KEY`, `STORAGE_EMAIL_KEY`, `STORAGE_PICTURE_KEY`), hiperlinks (Portfólio, GitHub, LinkedIn, e-mail) e copyright.
 - **Transição Direcional, Swipe Horizontal e Pull-to-Refresh (`switchTab` & `initAppGestures`):** Animações CSS direcionais (`tab-enter-right`, `tab-enter-left`, `tab-enter-up`) ao alternar abas (com suporte a `prefers-reduced-motion`), gesto horizontal estritamente travado no eixo X (`dx > 2*dy` com `preventDefault`) em `main.container` para navegar entre as abas visíveis (`dashboard`, `transactions`, `ai`), e gesto vertical reto no topo da página (`pull-refresh-indicator`) para disparar `loadTransactions()`.
 - **Interação Mobile:** Utilização de `touch-action: manipulation` para evitar conflitos de rolagem e ocultação de barras de rolagem nativas via CSS.
@@ -163,6 +181,7 @@ Criada automaticamente pelo app (`ensureCardExtractSheet`) na primeira gravaçã
 - `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`: mantém a aplicação ativa em segundo plano mesmo sob economia de bateria do sistema.
 - `POST_NOTIFICATIONS`: envio de notificações de conclusão de ações financeiras da IA.
 - `RECORD_AUDIO` e `MODIFY_AUDIO_SETTINGS`: captura de voz do microfone concedida nativamente via `WebChromeClient.onPermissionRequest` (e `onRequestPermissionsResult`) no `MainActivity.java`, com fallback de constraints em `www/ai.js` para evitar erro `Could not start audio source` no Android WebView.
+- `USE_BIOMETRIC`: desbloqueio biométrico nativo do aplicativo via `BiometricAuthNative`.
 - `EdgeToEdge.enable(this)` no `MainActivity.java`: estende a WebView sob as barras do sistema (combinado com `env(safe-area-inset-*)` no CSS).
 - `WebChromeClient.onPermissionRequest`: concessão nativa de `RESOURCE_AUDIO_CAPTURE` no `MainActivity.java` quando `RECORD_AUDIO` está autorizado.
 
@@ -184,6 +203,9 @@ Criada automaticamente pelo app (`ensureCardExtractSheet`) na primeira gravaçã
 # Instalar dependências
 npm install
 
+# Validar sintaxe JS (app.js / ai.js) e copiar assets web para Android
+npm run build
+
 # Sincronizar assets web (www/) com a plataforma Android
 npm run cap:sync
 
@@ -196,13 +218,17 @@ npm run cap:open
 ## 7. Build, Versionamento & CI/CD (GitHub Actions)
 
 O workflow `.github/workflows/build-apk.yml` é acionado automaticamente em `push` para a branch `main` ou via execução manual (`workflow_dispatch`):
-1. Configura Node.js 24 (exigido pelo `@capacitor/cli` v9) e JDK 21 (Temurin).
-2. Executa `npm ci`, `npm run build` e `npx cap sync android`.
-3. Resolve a versão a partir do `package.json` e define `VERSION_NAME`, `VERSION_CODE` (`${{ github.run_number }}`) e `RELEASE_TAG` (`v<version>.<run_number>`).
-4. Executa `./gradlew assembleDebug` dentro de `android/` injetando `VERSION_CODE` e `VERSION_NAME` para o `android/app/build.gradle`.
-5. Disponibiliza `gestao-gastos.apk` nos **Artifacts** e publica automaticamente na aba **Releases** do GitHub.
+1. Utiliza `actions/checkout@v7`, `actions/setup-node@v7` (**Node.js 24**, exigido pelo `@capacitor/cli` v9) e `actions/setup-java@v6` (**JDK 21 Temurin**).
+2. Instala dependências com `npm install --legacy-peer-deps`.
+3. Aplica patch nos `build.gradle` de plugins em `node_modules` trocando `proguard-android.txt` por `proguard-android-optimize.txt` (compatibilidade com **Gradle 9**).
+4. Executa `npm run build` (`node -c www/app.js && node -c www/ai.js && npx @capacitor/cli copy android`).
+5. Gera os ícones Android a partir de `www/icon.svg` usando `@resvg/resvg-js-cli` e `@capacitor/assets` (`--iconBackgroundColor '#030712'`).
+6. Executa `npx cap sync android`.
+7. Resolve a versão a partir do `package.json` (atual: `1.1.1`) definindo `VERSION_NAME`, `VERSION_CODE` (`${{ github.run_number }}`) e `RELEASE_TAG` (`v${APP_VERSION}`).
+8. Decodifica o secret `ANDROID_KEYSTORE_BASE64` em `android/app/release.keystore` e executa `./gradlew assembleRelease` (`minifyEnabled true`, `proguard-android-optimize.txt`) usando os secrets `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`.
+9. Copia `app-release.apk` para `release-apk/gestao-gastos.apk`, publica o artifact (`gestao-gastos-debug-apk`) e cria/atualiza a release no GitHub via `softprops/action-gh-release@v3`.
 
 ### Como atualizar a versão do app
-- **Builds via GitHub Actions:** altere apenas o campo `"version"` em `package.json` (ex: `"1.0.1"`). O workflow atualiza automaticamente o `versionName`, incrementa o `versionCode` pelo `github.run_number` (permitindo instalar atualizações por cima da versão anterior no Android) e cria a tag no GitHub Releases.
-- **Builds locais (Android Studio / Gradle direto):** caso compile localmente sem as variáveis `VERSION_CODE` e `VERSION_NAME`, os valores padrão de fallback estão em `android/app/build.gradle` (`versionCode` e `versionName`).
+- **Builds via GitHub Actions:** altere apenas o campo `"version"` em `package.json` (ex: `"1.1.2"`). O workflow atualiza automaticamente o `versionName`, incrementa o `versionCode` pelo `github.run_number` (permitindo instalar atualizações por cima da versão anterior no Android) e cria a tag `v<version>` no GitHub Releases.
+- **Builds locais (Android Studio / Gradle direto):** caso compile localmente sem as variáveis `VERSION_CODE`, `VERSION_NAME` ou `ANDROID_KEYSTORE_PATH`, os fallbacks (`versionCode = 1`, `versionName = "1.0.0"`) e a assinatura condicional estão configurados em `android/app/build.gradle`.
 

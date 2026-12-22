@@ -7,20 +7,23 @@
 ## 🌟 Principais Funcionalidades
 
 ### 📊 Painel Financeiro (Dashboard)
-- **Perfil e Menu do Usuário:** Nome do usuário exibido no topo com avatar clicável contendo menu dropdown para incluir chave de API da IA, acessar a tela **Sobre** (com dados da conta logada, portfólio, GitHub, LinkedIn, e-mail de contato e copyright) e realizar logout rápido.
+- **Perfil e Menu do Usuário:** Nome do usuário exibido no topo com avatar clicável contendo menu suspenso com ícones, divisor e ações em linha única para incluir chave de API da IA, acessar a tela **Sobre** (com dados da conta logada, portfólio, GitHub, LinkedIn, e-mail de contato e copyright) e realizar logout rápido.
 - **Botão Flutuante de Ação (FAB):** Adicione novos lançamentos a qualquer momento através do botão flutuante `+` fixado no canto inferior direito.
-- **Visão Geral Instantânea:** Acompanhe o saldo real do período considerando apenas as entradas e despesas já realizadas (itens pendentes não alteram o saldo até serem pagos ou recebidos).
+- **Visão Geral Instantânea:** Acompanhe o saldo real do período considerando apenas as entradas e despesas já realizadas (itens pendentes não alteram o saldo até serem pagos ou recebidos, e abatimentos/estornos registrados no extrato do cartão também entram no cálculo).
+- **Análise do Assistente IA (Tela Inicial):** Card inteligente no painel que exibe a projeção mensal consolidada (**Entradas**, **Saídas** e **Saldo estimado**, com valores ainda a receber/pagar e média de despesas fixas) com base nos **últimos 12 meses**. O assistente analisa datas reais de pagamento e recebimento, dias de fechamento das faturas, compras e parcelas dos cartões e padrões recorrentes para gerar de 2 a 4 alertas classificados como **Crítica**, **Aviso** ou **Sugestão** (apontando riscos de déficit ou sugerindo valores realistas para reserva de emergência/investimentos). Possui botão **Atualizar** para reprocessar a análise sob demanda e exibe o progresso da consulta em tempo real.
 - **Gráficos Interativos:**
-  - **Indicador de Economia:** Gráfico em anel exibindo a porcentagem de renda poupada no mês.
-  - **Top Despesas por Categoria:** Visualização clara das 6 categorias com maiores gastos.
-  - **Receitas vs. Despesas por Período:** Comparativo de entradas e saídas ao longo do tempo.
-- **Modo Privacidade (Olhinho):** Oculte ou exiba os valores numéricos a qualquer momento com um único toque, garantindo privacidade em locais públicos.
+  - **Principais Despesas:** Gráfico em rosca destacando as 6 categorias com maiores gastos realizados no período.
+  - **Receitas vs. Despesas por Período:** Comparativo de entradas e saídas ao longo do tempo (por dia no mês selecionado ou por mês na visão de todos os períodos).
+- **Modo Privacidade (Olhinho):** Os valores numéricos iniciam ocultos por padrão para maior segurança em locais públicos e podem ser exibidos ou ocultados com um único toque tanto no Painel quanto em Transações.
 - **Filtro por Período:** Seleção fácil de navegação agrupada por ano e mês ou visualização de todos os períodos.
 
 ### 📝 Controle de Lançamentos
 - **Organização por Status:** Divisão clara entre transações **Pendentes** e **Pagos / Recebidos**, com seções recolhíveis para simplificar a visualização.
 - **Categorização Personalizada:** Seleção de categorias frequentes dos últimos meses ou criação instantânea de novas categorias.
-- **Controle Acumulado e Extrato de Cartão de Crédito:** Ao registrar um gasto no cartão de crédito pela IA, você pode vincular a uma fatura pendente ou criar um novo cartão. Cada compra é salva como um **item filho** no extrato do cartão (com data, descrição e valor), mantendo o total do cartão atualizado automaticamente e deixando as observações limpas. Ao clicar no card do cartão, é possível visualizar o extrato completo e adicionar, editar ou excluir compras individuais.
+- **Controle Acumulado e Extrato Completo de Cartão de Crédito:** Ao registrar um gasto no cartão de crédito (manualmente ou pela IA), cada compra é salva como um **item filho** no extrato da fatura (com data, descrição e valor), mantendo o total do cartão atualizado automaticamente e deixando as observações limpas. Ao tocar no lançamento do cartão, você pode:
+  - Adicionar, editar ou excluir compras individuais (**Saída**) e também registrar **Entradas** (pagamento antecipado, estorno ou abatimento), que reduzem automaticamente o total da fatura.
+  - Definir a **Data de Fechamento da Fatura**, garantindo que novas compras feitas a partir desse dia entrem automaticamente na fatura do mês seguinte.
+  - Marcar itens como **Recorrentes / Parcelados** (assinaturas contínuas como Netflix/Spotify ou compras parceladas de 2x até 120x), replicando automaticamente nos meses seguintes. Ao editar ou excluir um item parcelado ou recorrente, todas as ocorrências vinculadas são atualizadas ou removidas em conjunto.
 - **Gastos Fixos e Recorrência Automática:**
   - Marque lançamentos como **Gastos Fixos** para preservar o valor previsto ao quitar.
   - Ative a **Recorrência Mensal** para que o sistema replique automaticamente os lançamentos frequentes no início de cada novo mês.
@@ -41,22 +44,24 @@
 - **Gravação por Long-Press (Toque Longo):** Pressione e segure o ícone do microfone para gravar áudio em tempo real e solte para enviar comandos de voz diretamente para a IA multimodal.
 - **Notificações de Conclusão:** Receba notificações no dispositivo quando a IA finalizar o processamento de ações em segundo plano.
 - **Modo Tela Ativa (Wake Lock):** A tela do dispositivo permanece ativa automaticamente durante o processamento da IA para evitar interrupções.
-- **Inserção e Alteração Inteligente:** Solicite a inserção de novos lançamentos (com suporte a recorrência, parcelamento, dia de fechamento e cálculo real da fatura), soma automática em faturas de cartão de crédito em aberto (informando o cartão e o que foi comprado), alteração de dados ou desativação de itens através de linguagem natural.
+- **Inserção e Alteração Inteligente:** Solicite a inserção de novos lançamentos (com suporte a recorrência, parcelamento, dia de fechamento e cálculo real da fatura), soma automática em faturas de cartão de crédito em aberto (inclusive colando extratos com várias linhas), registro de **pagamentos antecipados, abatimentos ou estornos** no cartão, alteração de dados ou desativação de itens através de linguagem natural.
+- **Histórico Persistente e Respostas Formatadas:** A conversa com a IA fica salva no dispositivo com data e hora, conta com botão **Limpar** e exibe respostas organizadas com títulos, listas e destaques para facilitar a leitura.
 - **Ações Estruturadas:** A IA executa alterações diretamente na sua planilha (inserir, atualizar, desativar) com confirmação instantânea.
 - **Consultas e Dicas Financeiras:** Faça perguntas sobre seus gastos do mês, categorias com maiores despesas ou peça sugestões de economia.
 
 ### 🔐 Segurança e Nuvem
-- **Login com Google:** Autenticação direta com sua conta Google, sem necessidade de senhas adicionais.
-- **Proteção de Chaves de API:** Campo de chave de API mascarado como senha e transmissão segura via cabeçalhos HTTP (`x-goog-api-key`).
+- **Login com Google e Biometria:** Autenticação direta com sua conta Google, sem necessidade de senhas adicionais. No Android, sessões salvas podem ser desbloqueadas rapidamente por **digital / biometria do aparelho**.
+- **Proteção de Chaves de API:** Campo de chave de API mascarado como senha e transmissão segura via cabeçalho HTTP.
 - **Dados no seu Google Sheets:** Todos os seus lançamentos ficam armazenados em uma planilha pessoal no Google Drive, dando a você controle total sobre suas finanças.
 
 ---
 
 ## 📱 Como Usar o Aplicativo
 
-1. **Acessar o App:** Abra o aplicativo e clique no botão **Entrar com o Google** para se autenticar.
+1. **Acessar o App:** Abra o aplicativo e clique em **Entrar com Google** (ou **Desbloquear com Digital**, se já houver sessão ativa no Android).
 2. **Navegar pelas Abas:**
-   - **Dashboard:** Visualize resumos, porcentagens de economia e gráficos do mês.
-   - **Transações:** Consulte seus lançamentos divididos entre Pendentes e Pagos/Recebidos, filtre por tipo (Receita/Despesa) e gerencie o status das contas.
-   - **Novo Lançamento (+):** Cadastre novas entradas ou saídas preenchendo valor, categoria, data e observações.
-3. **Quitar um Lançamento:** Na aba Transações, clique em **Pagar** (para despesas) ou **Registrar** (para receitas), confirme a data e valor final e salve.
+   - **Principal:** Visualize o saldo (toque no ícone do olho para mostrar ou ocultar valores), a **Análise do Assistente IA** dos últimos 12 meses e os gráficos do período. Puxe a tela para baixo no topo para atualizar os dados.
+   - **Transações:** Consulte seus lançamentos divididos entre Pendentes e Pagos/Recebidos, filtre por tipo (Receita/Despesa), toque em um cartão para abrir o extrato detalhado e gerencie o status das contas.
+   - **Novo Lançamento (+):** Cadastre novas entradas ou saídas preenchendo valor, categoria, data, opções de gasto fixo/recorrência e observações.
+   - **IA:** Disponível após cadastrar sua chave de API pelo menu do usuário; envie comandos em texto ou segure o botão de microfone para falar.
+3. **Quitar um Lançamento:** Na aba Transações, clique em **Pagar** (para despesas) ou **Registrar** (para receitas), confirme a data e o valor final (integral ou parcial) e salve.
