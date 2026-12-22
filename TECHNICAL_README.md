@@ -120,7 +120,7 @@ Criada automaticamente pelo app (`ensureCardExtractSheet`) na primeira gravaçã
   - Consolida `previsaoPeriodoAtual` (entradas e saídas realizadas + pendentes + saldo final estimado) e estima receitas pendentes com valor `0` usando `padroesEntradas`.
   - Utiliza a **data real de pagamento/recebimento** (`dataPagamento || date`) em `buildRecurringPatterns` para identificar `diaTipicoRecebimentoOuPagamento` e `ultimaDataReal`.
   - Inclui `diaFechamento`, `dataVencimento` (`dataPagamento || date`), `obs` e `extratoCartao` em `despesasDetalhadasAtual`, além de recorrências de cartão em `padroesExtratoCartao`.
-  - Cache em `localStorage` (`gg_ai_home_insights_v1_<email>`) invalidado por fingerprint (`12m-v4|...`), exibindo progresso de fallback de modelos e chaves durante a geração e resumo estatístico de fallback em caso de falha da API.
+  - Cache em `localStorage` (`gg_ai_home_insights_v1_<email>`) com chave semanal baseada no domingo mais recente (`getHomeAiWeekKey()` — formato `YYYY-MM-DD`), sendo resetado e regenerado automaticamente a cada domingo ou quando o usuário aciona `Atualizar` (`forceRefresh = true`), mantendo os valores numéricos do grid de projeção atualizados pelo `ctx` atual e exibindo progresso de fallback de modelos/chaves durante a geração ou resumo estatístico em caso de falha da API.
   - Limpo automaticamente no logout via `resetHomeAiInsights()`.
 - **Controle de Sessão e UX:**
   - **Screen Wake Lock API:** Solicita `navigator.wakeLock.request('screen')` durante requisições de IA para impedir o bloqueio de tela do dispositivo.

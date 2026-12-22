@@ -1261,7 +1261,7 @@ function initApiKeyModal() {
 
 const AI_HOME_INSIGHTS_STORAGE_PREFIX = 'gg_ai_home_insights_v1';
 let homeAiInsightsLoading = false;
-let lastHomeAiFingerprint = '';
+let lastHomeAiWeekKey = '';
 let lastHomeAiData = null;
 
 function getHomeAiStorageKey() {
@@ -1271,8 +1271,16 @@ function getHomeAiStorageKey() {
   return email && email !== 'conectado' ? `${AI_HOME_INSIGHTS_STORAGE_PREFIX}_${email}` : AI_HOME_INSIGHTS_STORAGE_PREFIX;
 }
 
+function getHomeAiWeekKey(date = new Date()) {
+  const sunday = new Date(date.getFullYear(), date.getMonth(), date.getDate() - date.getDay());
+  const y = sunday.getFullYear();
+  const m = String(sunday.getMonth() + 1).padStart(2, '0');
+  const d = String(sunday.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
 function resetHomeAiInsights() {
-  lastHomeAiFingerprint = '';
+  lastHomeAiWeekKey = '';
   lastHomeAiData = null;
   try {
     localStorage.removeItem(getHomeAiStorageKey());
@@ -1683,8 +1691,9 @@ async function refreshHomeAiInsights(forceRefresh = false) {
   }
 
   const ctx = buildHomeInsightsContext();
-  if (!forceRefresh && ctx.fingerprint === lastHomeAiFingerprint) {
-    if (lastHomeAiData) renderHomeAiInsights(lastHomeAiData, ctx);
+  const weekKey = getHomeAiWeekKey();
+  if (!forceRefresh && lastHomeAiData && lastHomeAiWeekKey === weekKey) {
+    renderHomeAiInsights(lastHomeAiData, ctx);
     return;
   }
 
@@ -1693,13 +1702,20 @@ async function refreshHomeAiInsights(forceRefresh = false) {
       const cachedRaw = localStorage.getItem(getHomeAiStorageKey());
       if (cachedRaw) {
         const cached = JSON.parse(cachedRaw);
-        if (cached?.fingerprint === ctx.fingerprint && cached?.data) {
-          lastHomeAiFingerprint = ctx.fingerprint;
+        if (cached?.weekKey === weekKey && cached?.data) {
+          lastHomeAiWeekKey = weekKey;
           lastHomeAiData = cached.data;
           renderHomeAiInsights(cached.data, ctx);
           return;
         }
+        localStorage.removeItem(getHomeAiStorageKey());
       }
+    } catch (_) {}
+  } else {
+    lastHomeAiWeekKey = '';
+    lastHomeAiData = null;
+    try {
+      localStorage.removeItem(getHomeAiStorageKey());
     } catch (_) {}
   }
 
@@ -1747,10 +1763,18 @@ Gere de 2 a 4 mensagens variadas (misturando crítica, aviso e sugestão conform
       temperature: 0.3,
     });
 
-    lastHomeAiFingerprint = ctx.fingerprint;
+    lastHomeAiWeekKey = weekKey;
     lastHomeAiData = parsed;
     try {
-      localStorage.setItem(getHomeAiStorageKey(), JSON.stringify({ fingerprint: ctx.fingerprint, data: parsed }));
+      localStorage.setItem(
+        getHomeAiStorageKey(),
+        JSON.stringify({
+          weekKey,
+          generatedAt: new Date().toISOString(),
+          fingerprint: ctx.fingerprint,
+          data: parsed,
+        })
+      );
     } catch (_) {}
 
     renderHomeAiInsights(parsed, ctx);
