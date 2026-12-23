@@ -18,7 +18,7 @@
 - **Filtro por Período:** Seleção fácil de navegação agrupada por ano e mês ou visualização de todos os períodos.
 
 ### 📝 Controle de Lançamentos
-- **Organização por Status:** Divisão clara entre transações **Pendentes** e **Pagos / Recebidos** (onde também são exibidos itens com status **Isento** ou **Cancelado**, sem afetar o saldo), com seções recolhíveis para simplificar a visualização. Débitos não pagos de meses anteriores permanecem visíveis em **Pendentes** independentemente do filtro aplicado.
+- **Organização por Status:** Divisão clara entre transações **Pendentes**, **Recebidos** (entradas) e **Pagos** (saídas, incluindo itens **Isento/Cancelado** sem afetar o saldo), com totais alinhados à direita e seções recolhíveis para simplificar a visualização. Débitos não pagos de meses anteriores permanecem visíveis em **Pendentes** independentemente do filtro aplicado.
 - **Categorização Personalizada:** Seleção de categorias frequentes dos últimos meses ou criação instantânea de novas categorias.
 - **Controle Acumulado e Extrato Completo de Cartão de Crédito:** Ao registrar um gasto no cartão de crédito (manualmente ou pela IA), cada compra é salva como um **item filho** no extrato da fatura (com data, descrição e valor), mantendo o total do cartão atualizado automaticamente e deixando as observações limpas. Ao tocar no lançamento do cartão, você pode:
   - Adicionar, editar ou excluir compras individuais (**Saída**) e também registrar **Entradas** (pagamento antecipado, estorno ou abatimento), que reduzem automaticamente o total da fatura.

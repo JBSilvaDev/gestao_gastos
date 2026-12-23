@@ -1157,7 +1157,7 @@ function parseBrDateTimeMs(brStr) {
   ).getTime();
 }
 
-const sectionCollapsed = { pending: false, settled: true };
+const sectionCollapsed = { pending: false, received: true, paid: true };
 
 function renderList() {
   const list = getPeriodTransactions();
@@ -1204,9 +1204,11 @@ function renderList() {
 
   const renderGroup = (key, title, items) => {
     const isCollapsed = sectionCollapsed[key];
+    const groupTotal = items.reduce((sum, tx) => sum + (tx.type === 'Receita' ? tx.amount : -tx.amount), 0);
+    const totalClass = groupTotal > 0 ? 'income-text' : groupTotal < 0 ? 'expense-text' : '';
     const header = document.createElement('li');
     header.className = 'tx-section-header';
-    header.innerHTML = `<span>${title} (${items.length})</span><span class="tx-section-chevron">${isCollapsed ? '▸' : '▾'}</span>`;
+    header.innerHTML = `<span>${title} (${items.length})</span><span class="tx-section-right"><strong class="tx-section-total ${totalClass}">${formatBRL(groupTotal)}</strong><span class="tx-section-chevron">${isCollapsed ? '▸' : '▾'}</span></span>`;
     header.addEventListener('click', () => {
       sectionCollapsed[key] = !sectionCollapsed[key];
       renderList();
@@ -1261,8 +1263,16 @@ function renderList() {
     });
   };
 
+  const receivedItems = settledItems.filter((t) => t.type === 'Receita');
+  const paidItems = settledItems.filter((t) => t.type === 'Despesa');
+
   renderGroup('pending', 'Pendentes', pendingItems);
-  renderGroup('settled', 'Pagos / Recebidos', settledItems);
+  if (filter !== 'Despesa') {
+    renderGroup('received', 'Recebidos', receivedItems);
+  }
+  if (filter !== 'Receita') {
+    renderGroup('paid', 'Pagos', paidItems);
+  }
 }
 
 function toInputDate(brDate) {

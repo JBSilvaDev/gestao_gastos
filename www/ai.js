@@ -1657,17 +1657,22 @@ function buildHomeInsightsContext() {
 
   const entradasAtuais = currentItems
     .filter((t) => t.type === 'Receita')
-    .map((t) => ({
-      desc: t.desc,
-      category: t.category,
-      valor: Number((t.valOrig || t.amount || 0).toFixed(2)),
-      valorRealizado: Number((t.realizedAmount ?? 0).toFixed(2)),
-      vencimento: t.date,
-      dataPagamento: t.dataPagamento || '',
-      periodoCompetencia: getAnoMes(t),
-      periodoCaixa: getCashflowAnoMes(t),
-      status: t.status || 'Pendente',
-    }))
+    .map((t) => {
+      const periodoCompetencia = getAnoMes(t);
+      const periodoCaixa = getCashflowAnoMes(t);
+      return {
+        desc: t.desc,
+        category: t.category,
+        valor: Number((t.valOrig || t.amount || 0).toFixed(2)),
+        valorRealizado: Number((t.realizedAmount ?? 0).toFixed(2)),
+        vencimento: t.date,
+        dataPagamento: t.dataPagamento || '',
+        periodoCompetencia,
+        periodoCaixa,
+        recebimentoAntecipado: Boolean(t.dataPagamento && periodoCompetencia && periodoCaixa && periodoCompetencia > periodoCaixa),
+        status: t.status || 'Pendente',
+      };
+    })
     .slice(0, 10);
 
   // Inclui pendentes do mês atual + débitos atrasados de meses anteriores
@@ -1741,25 +1746,31 @@ function buildHomeInsightsContext() {
       return item;
     });
 
-  // Pagamentos antecipados realizados dentro da janela de 15 meses
+  // Pagamentos e recebimentos antecipados realizados dentro da janela de 15 meses
+  const isEarlyCashflowInWindow = (t, targetType) => {
+    if (t.type !== targetType || !t.dataPagamento || (t.realizedAmount ?? 0) <= 0) return false;
+    const pComp = getAnoMes(t);
+    const pCaixa = getCashflowAnoMes(t);
+    if (!pComp || !pCaixa || pComp <= pCaixa) return false;
+    return pCaixa >= minWindowPeriod && pCaixa <= maxWindowPeriod;
+  };
+  const mapEarlyItem = (t, fallbackStatus) => ({
+    desc: t.desc,
+    category: t.category,
+    vencimento: t.date,
+    periodoCompetencia: getAnoMes(t),
+    dataPagamento: t.dataPagamento,
+    periodoCaixa: getCashflowAnoMes(t),
+    valorPago: Number((t.realizedAmount ?? 0).toFixed(2)),
+    status: t.status || fallbackStatus,
+  });
   const pagamentosAntecipadosJanela = activeTxs
-    .filter((t) => {
-      if (t.type !== 'Despesa' || !t.dataPagamento || (t.realizedAmount ?? 0) <= 0) return false;
-      const pComp = getAnoMes(t);
-      const pCaixa = getCashflowAnoMes(t);
-      if (!pComp || !pCaixa || pComp <= pCaixa) return false;
-      return pCaixa >= minWindowPeriod && pCaixa <= maxWindowPeriod;
-    })
-    .map((t) => ({
-      desc: t.desc,
-      category: t.category,
-      vencimento: t.date,
-      periodoCompetencia: getAnoMes(t),
-      dataPagamento: t.dataPagamento,
-      periodoCaixa: getCashflowAnoMes(t),
-      valorPago: Number((t.realizedAmount ?? 0).toFixed(2)),
-      status: t.status || 'Pago',
-    }))
+    .filter((t) => isEarlyCashflowInWindow(t, 'Despesa'))
+    .map((t) => mapEarlyItem(t, 'Pago'))
+    .slice(0, 20);
+  const recebimentosAntecipadosJanela = activeTxs
+    .filter((t) => isEarlyCashflowInWindow(t, 'Receita'))
+    .map((t) => mapEarlyItem(t, 'Recebido'))
     .slice(0, 20);
 
   const historicalTxByUuid = new Map(historicalTxs.filter((t) => t.uuid).map((t) => [t.uuid, t]));
@@ -1866,6 +1877,7 @@ function buildHomeInsightsContext() {
     historico12Meses,
     proximos3Meses,
     pagamentosAntecipadosJanela,
+    recebimentosAntecipadosJanela,
     projecao12Meses: {
       mesesBase: last12Periods,
       mesesBaseCount: last12Periods.length,
@@ -2021,7 +2033,7 @@ Analise os dados financeiros do usuário em JSON (janela de até 15 meses: mês 
 - "dataHoje", "periodLabel", "saldoAnterior" (saldo acumulado vindo de meses anteriores) e "saldoAtual" (saldo acumulado real hoje, mantido na virada do mês — idêntico ao card "Saldo atual" do app).
 - "historico12Meses": até 11 meses anteriores com receitas/despesas realizadas (por data de pagamento/caixa), previstas (por competência), "despesasFixas" vs "despesasPontuais", "resultadoMensalRealizado" e "saldoAcumulado".
 - "proximos3Meses": previsão dos próximos 3 meses futuros (incluindo "despesasJaPagasAntecipado" e "despesasPendentesFuturas").
-- "pagamentosAntecipadosJanela": débitos com vencimento futuro pagos antecipadamente dentro da janela de 15 meses (mostra "periodoCompetencia", "periodoCaixa", "dataPagamento" e "valorPago" para explicar exatamente para onde saiu o dinheiro do saldo).
+- "pagamentosAntecipadosJanela" e "recebimentosAntecipadosJanela": débitos ou receitas com vencimento futuro pagos/recebidos antecipadamente dentro da janela de 15 meses (mostra "periodoCompetencia", "periodoCaixa", "dataPagamento" e "valorPago" para explicar exatamente de onde veio ou para onde saiu o dinheiro do saldo).
 - "projecao12Meses": média mensal projetada (base meses anteriores) separando "despesasFixasProjetadas" e "despesasPontuaisProjetadas", além de "mediaDespesasUltimos3Meses".
 - "previsaoPeriodoAtual": previsão consolidada com "saldoAnterior", "saldoAtual", "entradasJaRealizadas" (caixa do mês), "entradasPrevistasRestantes", "saidasJaPagas" (caixa do mês, incluindo pagamentos antecipados de meses futuros), "saidasPendentesMes", "saidasPendentesAnteriores", "saidasPendentes", "resultadoMensalEstimado" (receita - despesa do mês) e "saldoAcumuladoFinalEstimado" (saldo total real ao fim do mês após pendências).
 - "padroesEntradas" e "padroesSaidas": histórico de entradas e saídas recorrentes com "diaTipicoRecebimentoOuPagamento" e valor médio.
@@ -2029,7 +2041,7 @@ Analise os dados financeiros do usuário em JSON (janela de até 15 meses: mês 
 
 OBJETIVO DA ANÁLISE:
 1. NUNCA confunda o **resultado mensal** ("resultadoMensalEstimado") com o **saldo acumulado real** ("saldoAtual" / "saldoAcumuladoFinalEstimado"). Se o usuário tem saldo acumulado alto (ex: reserva de dezenas de milhares), NÃO diga que ele está "sem dinheiro" ou "vai quebrar/ficar sem saldo para pagar a fatura"; diga com precisão se o **mês** fecha no azul ou no vermelho (superávit/déficit mensal) e qual será o **saldo acumulado final**.
-2. Quando houver pagamentos antecipados em "pagamentosAntecipadosJanela" ou em "despesasDetalhadasAtual" ("pagamentoAntecipado": true), explique que o valor já saiu do saldo no mês do pagamento ("periodoCaixa" / "dataPagamento") para quitar um débito de competência futura ("periodoCompetencia").
+2. Quando houver pagamentos ou recebimentos antecipados em "pagamentosAntecipadosJanela", "recebimentosAntecipadosJanela", "despesasDetalhadasAtual" ("pagamentoAntecipado": true) ou "entradasAtuais" ("recebimentoAntecipado": true), explique que o valor já entrou ou saiu do saldo no mês efetivo ("periodoCaixa" / "dataPagamento") referente à competência futura ("periodoCompetencia").
 3. Destaque eventuais débitos atrasados de meses anteriores ("atrasado": true em "pendentesAtual") e o impacto dos "proximos3Meses".
 4. Quando uma entrada pendente em "entradasAtuais" estiver com valor 0, use "padroesEntradas" para estimar valor e dia real de recebimento. Quando uma despesa em "pendentesAtual" ou "despesasDetalhadasAtual" estiver com "valorEmAberto": true, use "padroesSaidas" para estimar e lembre o usuário de atualizar quando o boleto chegar.
 5. Considere "diaFechamento" e "dataVencimento" das faturas e cite compras/parcelas específicas de "extratoCartao" quando relevantes.
