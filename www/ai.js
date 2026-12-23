@@ -372,12 +372,6 @@ function toAnoMes(brDate) {
   return getCurrentAnoMes();
 }
 
-function getCicloFromBrDate(brDate) {
-  const day = parseInt(String(brDate || '').split('/')[0], 10);
-  if (!day || Number.isNaN(day)) return 'Outro';
-  return day <= 15 ? 'Dia 15' : 'Dia 30';
-}
-
 function parseAiAmount(val) {
   if (typeof parseBRL === 'function') return parseBRL(val);
   const num = Number(val);
@@ -582,7 +576,7 @@ async function executeAiActions(actions) {
 
       const d = action.data;
       const brDate = d.date ? normalizeAiBrDate(d.date) : existing.date;
-      const anoMes = toAnoMes(brDate);
+      const anoMes = d.date ? toAnoMes(brDate) : (existing.anoMes || toAnoMes(brDate));
       const mesReferencia = typeof getMesReferenciaFromAnoMes === 'function' ? getMesReferenciaFromAnoMes(anoMes) : '';
       const anoRef = typeof getAnoFromAnoMes === 'function' ? getAnoFromAnoMes(anoMes) : '';
       const tipoRaw = d.type || existing.type;

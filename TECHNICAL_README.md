@@ -63,12 +63,12 @@ As colunas (A a S) seguem o seguinte esquema:
 | **E** | `Tipo` | String | `Entrada` (Receita) ou `Saída` (Despesa). |
 | **F** | `Categoria` | String | Categoria do lançamento (ex: Alimentação, Moradia). |
 | **G** | `Descricao` | String | Nome ou descrição do lançamento. |
-| **H** | `Valor_Original` | Number | Valor previsto / cadastrado inicialmente. |
+| **H** | `Valor_Original` | Number | Valor previsto / cadastrado inicialmente (aceita `0` ou em branco para valores ainda não definidos). |
 | **I** | `Valor_Final` | Number | Valor efetivamente pago / recebido. |
 | **J** | `Diferenca` | Formula | Coluna calculada por fórmula na planilha (não preenchida pelo app). |
 | **K** | `Status` | String | `Pendente`, `Pago` ou `Recebido`. |
-| **L** | `Observação` | String | Notas auxiliares do lançamento. |
-| **M** | `Gasto_Fixo` | Boolean | `TRUE` ou `FALSE`. Se `TRUE`, oculta input de valor final no modal de pagamento. |
+| **L** | `Observacoes` | String | Notas auxiliares do lançamento. |
+| **M** | `Fixo` | Boolean | `TRUE` ou `FALSE`. Se `TRUE` e `Valor_Original > 0`, oculta input de valor final no modal de pagamento. |
 | **N** | `Data_Pagamento` | String | Data efetiva do pagamento/recebimento (`DD/MM/YYYY`). |
 | **O** | `Recorrencia` | Boolean | `TRUE` se deve replicar no mês seguinte. Marcado como `FALSE` na origem após replicação. |
 | **P** | `Ativo` | Boolean | `TRUE` (ativo) ou `FALSE` (exclusão lógica). |

@@ -351,14 +351,9 @@ function isCreditCardCategory(category) {
   return /cart(ao|oes)/.test(norm);
 }
 
-const MONTH_NAMES_PT = [
-  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
-  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
-];
-
 function getMesReferenciaFromAnoMes(anoMes) {
   const m = parseInt(String(anoMes || '').split('-')[1], 10);
-  return m >= 1 && m <= 12 ? MONTH_NAMES_PT[m - 1] : '';
+  return m >= 1 && m <= 12 ? PT_MONTH_NAMES[m - 1] : '';
 }
 
 function getAnoFromAnoMes(anoMes) {
@@ -372,7 +367,7 @@ function parseAnoMesFromSheet(mesRef, ano, vencimentoBr) {
 
   const cleanMes = String(mesRef || '').trim().toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const monthIdx = MONTH_NAMES_PT.findIndex(
+  const monthIdx = PT_MONTH_NAMES.findIndex(
     (name) => name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') === cleanMes
   );
   if (monthIdx >= 0 && /^\d{4}$/.test(cleanAno)) {
@@ -386,9 +381,11 @@ function parseAnoMesFromSheet(mesRef, ano, vencimentoBr) {
 }
 
 function getTxAnoMes(t) {
+  const anoMes = String(t.anoMes || '').trim();
+  if (/^\d{4}-\d{2}$/.test(anoMes)) return anoMes;
   const match = String(t.date || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   if (match) return `${match[3]}-${match[2]}`;
-  return String(t.anoMes || '').trim();
+  return '';
 }
 
 function populatePeriods() {
@@ -845,18 +842,20 @@ async function loadTransactions(skipBaseReplication = false, skipCardReplication
       const ativo = String(row[15] ?? 'TRUE').trim().toUpperCase() !== 'FALSE';
       if (!ativo) continue;
 
-      const uuid = (row[0] || '').trim();
-      const mesReferencia = (row[1] || '').trim();
-      const anoRef = (row[2] || '').trim();
-      const date = (row[3] || '').trim();
+      const str = (v) => String(v ?? '').trim();
+
+      const uuid = str(row[0]);
+      const mesReferencia = str(row[1]);
+      const anoRef = str(row[2]);
+      const date = str(row[3]);
       const anoMes = parseAnoMesFromSheet(mesReferencia, anoRef, date);
-      const rawType = (row[4] || '').trim().toLowerCase();
+      const rawType = str(row[4]).toLowerCase();
       const type = rawType.startsWith('entrad') || rawType.startsWith('receit') ? 'Receita' : 'Despesa';
-      const category = (row[5] || '').trim();
-      const desc = (row[6] || '').trim();
+      const category = str(row[5]);
+      const desc = str(row[6]);
       const valOrig = parseBRL(row[7]);
       const valFinal = parseBRL(row[8]);
-      const status = (row[10] || '').trim();
+      const status = str(row[10]);
       const settled = isSettledStatus(status);
       const isPartialExpense = !settled && type === 'Despesa' && valFinal > 0;
       const remainingAmount = isPartialExpense
@@ -868,13 +867,13 @@ async function loadTransactions(skipBaseReplication = false, skipCardReplication
       const realizedAmount = settled
         ? amount
         : (type === 'Despesa' && valFinal > 0 ? valFinal : 0);
-      const obs = (row[11] || '').trim();
+      const obs = str(row[11]);
       const gastoFixo = isSheetTrue(row[12]);
-      const dataPagamento = (row[13] || '').trim();
+      const dataPagamento = str(row[13]);
       const recorrencia = isSheetTrue(row[14]);
-      const createdAt = (row[16] || '').trim();
-      const updatedAt = (row[17] || '').trim();
-      const createdBy = (row[18] || '').trim();
+      const createdAt = str(row[16]);
+      const updatedAt = str(row[17]);
+      const createdBy = str(row[18]);
 
       if (!desc && amount === 0) continue;
 
@@ -1121,7 +1120,7 @@ function renderList() {
       li.innerHTML = `
       <div class="tx-info">
         <strong>${escapeHtml(tx.desc)}</strong>
-        <small>${escapeHtml(tx.date)} • ${escapeHtml(tx.category)} • ${escapeHtml(tx.type)}${childCount ? ` • ${childCount} ${childCount === 1 ? 'item' : 'itens'} no extrato` : ''}${tx.dataPagamento ? ` • Pago em ${escapeHtml(tx.dataPagamento)}` : ''}${isPartial ? ` • Pago parcial: ${formatBRL(tx.valFinal)} de ${formatBRL(tx.valOrig)}` : ''}</small>
+        <small>${tx.date ? `Venc. ${escapeHtml(tx.date)} • ` : ''}${escapeHtml(tx.category)} • ${escapeHtml(tx.type)}${childCount ? ` • ${childCount} ${childCount === 1 ? 'item' : 'itens'} no extrato` : ''}${tx.dataPagamento ? ` • Pago em ${escapeHtml(tx.dataPagamento)}` : ''}${isPartial ? ` • Pago parcial: ${formatBRL(tx.valFinal)} de ${formatBRL(tx.valOrig)}` : ''}</small>
       </div>
       <div class="tx-right">
         <span class="tx-amount ${tx.type === 'Receita' ? 'income' : 'expense'}">
@@ -1286,8 +1285,8 @@ async function saveTransaction(e) {
 
   const iso = txDate.value;
   const brDate = toBrDate(iso);
-  const filteredMonth = typeof monthFilter !== 'undefined' && monthFilter && /^\d{4}-\d{2}$/.test(monthFilter.value)
-    ? monthFilter.value
+  const filteredMonth = typeof selectedPeriod !== 'undefined' && /^\d{4}-\d{2}$/.test(selectedPeriod)
+    ? selectedPeriod
     : '';
   const anoMes = filteredMonth || (iso ? iso.slice(0, 7) : '');
   const mesReferencia = getMesReferenciaFromAnoMes(anoMes);
@@ -1449,7 +1448,7 @@ function informPayment(tx) {
   const todayIso = getLocalIsoDate();
   paymentDateInput.value = tx.dataPagamento ? toInputDate(tx.dataPagamento) : todayIso;
 
-  if (tx.gastoFixo) {
+  if (tx.gastoFixo && tx.valOrig > 0) {
     paymentAmountGroup.classList.add('hidden');
     paymentAmountInput.required = false;
     paymentAmountInput.value = '';
@@ -1479,7 +1478,7 @@ paymentForm.addEventListener('submit', async (e) => {
   const isIncome = tx.type === 'Receita';
   const previouslyPaid = !isIncome && tx.valFinal > 0 ? tx.valFinal : 0;
   let paidNow;
-  if (tx.gastoFixo) {
+  if (tx.gastoFixo && tx.valOrig > 0) {
     paidNow = isIncome
       ? tx.valOrig
       : Math.max(0, Number((tx.valOrig - previouslyPaid).toFixed(2)));

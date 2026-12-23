@@ -25,7 +25,8 @@
   - Definir a **Data de Fechamento da Fatura**, garantindo que novas compras feitas a partir desse dia entrem automaticamente na fatura do mês seguinte.
   - Marcar itens como **Recorrentes / Parcelados** (assinaturas contínuas como Netflix/Spotify ou compras parceladas de 2x até 120x), replicando automaticamente nos meses seguintes. Ao editar ou excluir um item parcelado ou recorrente, todas as ocorrências vinculadas são atualizadas ou removidas em conjunto.
 - **Gastos Fixos e Recorrência Automática:**
-  - Marque lançamentos como **Gastos Fixos** para preservar o valor previsto ao quitar.
+  - Cadastre contas com valor previsto ou deixe o valor em aberto (`0` / em branco) para preencher apenas quando o boleto chegar.
+  - Marque lançamentos como **Gastos Fixos** para preservar o valor previsto ao quitar (ou informar o valor real na quitação quando estiver zerado).
   - Ative a **Recorrência Mensal** para que o sistema replique automaticamente os lançamentos frequentes no início de cada novo mês.
 - **Ordenação por Cadastro:** Lançamentos ordenados dos cadastros mais recentes para os mais antigos.
 
