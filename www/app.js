@@ -351,6 +351,40 @@ function isCreditCardCategory(category) {
   return /cart(ao|oes)/.test(norm);
 }
 
+const MONTH_NAMES_PT = [
+  'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+  'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro',
+];
+
+function getMesReferenciaFromAnoMes(anoMes) {
+  const m = parseInt(String(anoMes || '').split('-')[1], 10);
+  return m >= 1 && m <= 12 ? MONTH_NAMES_PT[m - 1] : '';
+}
+
+function getAnoFromAnoMes(anoMes) {
+  const y = String(anoMes || '').split('-')[0] || '';
+  return /^\d{4}$/.test(y) ? y : '';
+}
+
+function parseAnoMesFromSheet(mesRef, ano, vencimentoBr) {
+  const cleanAno = String(ano || '').trim();
+  if (/^\d{4}-\d{2}$/.test(cleanAno)) return cleanAno;
+
+  const cleanMes = String(mesRef || '').trim().toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const monthIdx = MONTH_NAMES_PT.findIndex(
+    (name) => name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '') === cleanMes
+  );
+  if (monthIdx >= 0 && /^\d{4}$/.test(cleanAno)) {
+    return `${cleanAno}-${String(monthIdx + 1).padStart(2, '0')}`;
+  }
+
+  const fallbackDate = String(vencimentoBr || mesRef || '').trim();
+  const match = fallbackDate.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (match) return `${match[3]}-${match[2]}`;
+  return '';
+}
+
 function getTxAnoMes(t) {
   const match = String(t.date || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   if (match) return `${match[3]}-${match[2]}`;
@@ -476,7 +510,8 @@ async function replicateRecurringTransactions(allTransactions) {
     const origDay = parseInt((tx.date || '').split('/')[0], 10) || 1;
     const targetDay = Math.min(origDay, maxDayInMonth);
     const brDate = `${String(targetDay).padStart(2, '0')}/${month}/${year}`;
-    const ciclo = targetDay <= 15 ? 'Dia 15' : 'Dia 30';
+    const mesReferencia = getMesReferenciaFromAnoMes(targetAnoMes);
+    const anoRef = getAnoFromAnoMes(targetAnoMes);
 
     const uuid = crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random());
     const tipoPlanilha = tx.type === 'Receita' ? 'Entrada' : 'Saída';
@@ -487,15 +522,15 @@ async function replicateRecurringTransactions(allTransactions) {
 
     newRows.push([
       uuid,
+      mesReferencia,
+      anoRef,
       brDate,
-      targetAnoMes,
-      ciclo,
       tipoPlanilha,
       tx.category,
       tx.desc,
       valorOriginal,
       valorFinal,
-      0,
+      null,
       status,
       tx.obs || '',
       tx.gastoFixo ? 'TRUE' : 'FALSE',
@@ -811,9 +846,10 @@ async function loadTransactions(skipBaseReplication = false, skipCardReplication
       if (!ativo) continue;
 
       const uuid = (row[0] || '').trim();
-      const date = (row[1] || '').trim();
-      const anoMes = (row[2] || '').trim();
-      const ciclo = (row[3] || '').trim();
+      const mesReferencia = (row[1] || '').trim();
+      const anoRef = (row[2] || '').trim();
+      const date = (row[3] || '').trim();
+      const anoMes = parseAnoMesFromSheet(mesReferencia, anoRef, date);
       const rawType = (row[4] || '').trim().toLowerCase();
       const type = rawType.startsWith('entrad') || rawType.startsWith('receit') ? 'Receita' : 'Despesa';
       const category = (row[5] || '').trim();
@@ -847,7 +883,8 @@ async function loadTransactions(skipBaseReplication = false, skipCardReplication
         uuid,
         date,
         anoMes,
-        ciclo,
+        mesReferencia,
+        ano: anoRef,
         type,
         category: category || type,
         desc: desc || category,
@@ -1233,9 +1270,10 @@ function resetForm() {
 
 async function saveTransaction(e) {
   e.preventDefault();
-  const amountVal = parseBRL(txAmount.value);
-  if (amountVal <= 0) {
-    setStatus('Informe um valor maior que zero.');
+  const rawAmount = String(txAmount.value || '').trim();
+  const amountVal = rawAmount ? parseBRL(rawAmount) : 0;
+  if (amountVal < 0) {
+    setStatus('O valor não pode ser negativo.');
     return;
   }
 
@@ -1248,9 +1286,12 @@ async function saveTransaction(e) {
 
   const iso = txDate.value;
   const brDate = toBrDate(iso);
-  const anoMes = iso ? iso.slice(0, 7) : '';
-  const day = iso ? parseInt(iso.slice(8, 10), 10) : 15;
-  const ciclo = day <= 15 ? 'Dia 15' : 'Dia 30';
+  const filteredMonth = typeof monthFilter !== 'undefined' && monthFilter && /^\d{4}-\d{2}$/.test(monthFilter.value)
+    ? monthFilter.value
+    : '';
+  const anoMes = filteredMonth || (iso ? iso.slice(0, 7) : '');
+  const mesReferencia = getMesReferenciaFromAnoMes(anoMes);
+  const anoRef = getAnoFromAnoMes(anoMes);
   const tipoPlanilha = txType.value === 'Receita' ? 'Entrada' : 'Saída';
   const uuid = txRowIndex.dataset.uuid || (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()));
   const createdAt = txRowIndex.dataset.createdAt || nowBr;
@@ -1292,15 +1333,15 @@ async function saveTransaction(e) {
 
   const values = [[
     uuid,
+    mesReferencia,
+    anoRef,
     brDate,
-    anoMes,
-    ciclo || 'Outro',
     tipoPlanilha,
     categoryValue,
     txDesc.value.trim(),
     valOrig,
     valFinal,
-    0,
+    null,
     status,
     finalObs,
     gastoFixo,
@@ -2736,8 +2777,8 @@ function parseInstallmentInfo(desc) {
 
 async function createNextCardInvoice(sourceTx, targetAnoMes) {
   const brDate = shiftBrDateByOneMonth(sourceTx.date, targetAnoMes);
-  const day = parseInt(brDate.split('/')[0], 10) || 1;
-  const ciclo = day <= 15 ? 'Dia 15' : 'Dia 30';
+  const mesReferencia = getMesReferenciaFromAnoMes(targetAnoMes);
+  const anoRef = getAnoFromAnoMes(targetAnoMes);
   const uuid = crypto.randomUUID ? crypto.randomUUID() : `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const nowBr = formatNowBr();
   const loggedEmail = localStorage.getItem(STORAGE_EMAIL_KEY) || '';
@@ -2779,15 +2820,15 @@ async function createNextCardInvoice(sourceTx, targetAnoMes) {
 
   const values = [[
     uuid,
+    mesReferencia,
+    anoRef,
     brDate,
-    targetAnoMes,
-    ciclo,
     tipoPlanilha,
     sourceTx.category,
     sourceTx.desc,
     0,
     '',
-    '',
+    null,
     'Pendente',
     '',
     'FALSE',
@@ -2809,7 +2850,8 @@ async function createNextCardInvoice(sourceTx, targetAnoMes) {
     rowIndex: lastRow,
     uuid,
     anoMes: targetAnoMes,
-    ciclo,
+    mesReferencia,
+    ano: anoRef,
     date: brDate,
     type: sourceTx.type,
     category: sourceTx.category,

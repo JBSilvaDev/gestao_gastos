@@ -446,7 +446,8 @@ async function executeAiActions(actions) {
       const dataPag = isSettledStatus ? brDate : '';
       const valOrig = amountNum;
       const valFinal = isSettledStatus ? amountNum : '';
-      const ciclo = d.ciclo || getCicloFromBrDate(brDate);
+      const mesReferencia = typeof getMesReferenciaFromAnoMes === 'function' ? getMesReferenciaFromAnoMes(anoMes) : '';
+      const anoRef = typeof getAnoFromAnoMes === 'function' ? getAnoFromAnoMes(anoMes) : '';
       const uuid = crypto.randomUUID ? crypto.randomUUID() : `ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       const hasCardItems = Boolean(
         tipoSheet === 'Saída' &&
@@ -459,15 +460,15 @@ async function executeAiActions(actions) {
 
       const row = [
         uuid,
+        mesReferencia,
+        anoRef,
         brDate,
-        anoMes,
-        ciclo,
         tipoSheet,
         d.category || tipoSheet,
         d.desc || d.category || 'Lançamento IA',
         valOrig,
         valFinal,
-        0,
+        null,
         status,
         hasCardItems ? '' : (d.obs || ''),
         d.gastoFixo ? 'TRUE' : 'FALSE',
@@ -516,7 +517,8 @@ async function executeAiActions(actions) {
           rowIndex: targetRow,
           uuid,
           anoMes,
-          ciclo,
+          mesReferencia,
+          ano: anoRef,
           date: brDate,
           type: tipoSheet === 'Entrada' ? 'Receita' : 'Despesa',
           category: d.category || tipoSheet,
@@ -581,7 +583,8 @@ async function executeAiActions(actions) {
       const d = action.data;
       const brDate = d.date ? normalizeAiBrDate(d.date) : existing.date;
       const anoMes = toAnoMes(brDate);
-      const ciclo = d.ciclo || (d.date ? getCicloFromBrDate(brDate) : (existing.ciclo || getCicloFromBrDate(brDate)));
+      const mesReferencia = typeof getMesReferenciaFromAnoMes === 'function' ? getMesReferenciaFromAnoMes(anoMes) : '';
+      const anoRef = typeof getAnoFromAnoMes === 'function' ? getAnoFromAnoMes(anoMes) : '';
       const tipoRaw = d.type || existing.type;
       const tipoSheet = tipoRaw.toLowerCase().startsWith('receit') || tipoRaw.toLowerCase().startsWith('entrad')
         ? 'Entrada'
@@ -594,7 +597,7 @@ async function executeAiActions(actions) {
       const valFinal = isSettledStatus ? amountNum : '';
 
       const updates = [
-        { range: `${SHEET_NAME}!B${existing.rowIndex}:D${existing.rowIndex}`, values: [[brDate, anoMes, ciclo]] },
+        { range: `${SHEET_NAME}!B${existing.rowIndex}:D${existing.rowIndex}`, values: [[mesReferencia, anoRef, brDate]] },
         { range: `${SHEET_NAME}!E${existing.rowIndex}:I${existing.rowIndex}`, values: [[tipoSheet, d.category ?? existing.category, d.desc ?? existing.desc, valOrig, valFinal]] },
         { range: `${SHEET_NAME}!K${existing.rowIndex}:O${existing.rowIndex}`, values: [[status, d.obs ?? existing.obs, (d.gastoFixo ?? existing.gastoFixo) ? 'TRUE' : 'FALSE', dataPag, (d.recorrencia ?? existing.recorrencia) ? 'TRUE' : 'FALSE']] },
         { range: `${SHEET_NAME}!R${existing.rowIndex}`, values: [[nowBr]] },
@@ -1335,7 +1338,6 @@ function buildRecurringPatterns(txList, targetType, limit = 10) {
       ocorrencias: sorted.length,
       diaTipicoRecebimentoOuPagamento: diaTipico,
       ultimaDataReal: lastSettled.dataPagamento || lastSettled.date || '',
-      ciclo: lastItem.ciclo || (diaTipico ? (diaTipico <= 15 ? 'Dia 15' : 'Dia 30') : ''),
       valorMedio,
       ultimoValor: Number((lastSettled.realizedAmount || lastSettled.valFinal || lastSettled.valOrig || lastSettled.amount || 0).toFixed(2)),
       ultimoMes: lastSettled.anoMes || '',
@@ -1444,15 +1446,14 @@ function buildHomeInsightsContext() {
       desc: t.desc,
       category: t.category,
       valor: Number((t.valOrig || t.amount || 0).toFixed(2)),
-      data: t.date,
-      ciclo: t.ciclo || '',
+      vencimento: t.date,
       status: t.status || 'Pendente',
     }))
     .slice(0, 10);
 
   const pendentesAtual = currentItems
     .filter((t) => t.type === 'Despesa' && !(typeof isSettledStatus === 'function' && isSettledStatus(t.status)))
-    .map((t) => ({ desc: t.desc, category: t.category, valorRestante: Number((t.amount || 0).toFixed(2)), data: t.date, ciclo: t.ciclo || '' }))
+    .map((t) => ({ desc: t.desc, category: t.category, valorRestante: Number((t.amount || 0).toFixed(2)), vencimento: t.date }))
     .slice(0, 10);
 
   const despesasDetalhadasAtual = currentItems
@@ -1475,7 +1476,6 @@ function buildHomeInsightsContext() {
         desc: t.desc,
         category: t.category,
         dataVencimento: t.dataPagamento || t.date,
-        ciclo: t.ciclo || '',
         valorPrevisto: Number((t.valOrig || t.amount || 0).toFixed(2)),
         valorPago: Number((t.realizedAmount ?? 0).toFixed(2)),
         valorRestante: Number((t.amount || 0).toFixed(2)),
@@ -1730,7 +1730,7 @@ Analise os dados financeiros do usuário em JSON:
 - "historico12Meses": até 12 meses anteriores com receitas, despesas totais, "despesasFixas" (fixas/recorrentes) vs "despesasPontuais" (eventuais/"outros"), saldo e categorias.
 - "projecao12Meses": média mensal projetada (base 12 meses) separando "despesasFixasProjetadas" e "despesasPontuaisProjetadas", além de "mediaDespesasUltimos3Meses".
 - "previsaoPeriodoAtual": previsão consolidada de quanto ainda vai entrar ("entradasPrevistasRestantes"), quanto ainda vai sair ("saidasPendentes"), totais estimados e "saldoFinalEstimado" para o período atual.
-- "padroesEntradas" e "padroesSaidas": histórico de entradas e saídas recorrentes com "diaTipicoRecebimentoOuPagamento" (data real), ciclo e valor médio.
+- "padroesEntradas" e "padroesSaidas": histórico de entradas e saídas recorrentes com "diaTipicoRecebimentoOuPagamento" (data real) e valor médio.
 - "padroesExtratoCartao", "entradasAtuais", "pendentesAtual" e "despesasDetalhadasAtual": detalhes reais das contas, "diaFechamento"/"dataVencimento" de faturas, "obs" e compras individuais/parcelas em "extratoCartao".
 
 OBJETIVO DA ANÁLISE:

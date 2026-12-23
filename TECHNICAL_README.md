@@ -57,15 +57,15 @@ As colunas (A a S) seguem o seguinte esquema:
 | Coluna | Campo | Tipo | Descrição / Regras |
 | :---: | :--- | :---: | :--- |
 | **A** | `UUID` | String | Identificador único (`crypto.randomUUID()`). |
-| **B** | `Data` | String | Data de referência no formato `DD/MM/YYYY`. |
-| **C** | `AnoMes` | String | Ano e mês no formato `YYYY-MM`. |
-| **D** | `Ciclo` | String | `Dia 15` (dia <= 15) ou `Dia 30` (dia > 15). |
+| **B** | `Mes_Referencia` | String | Nome do mês de referência (ex: `Janeiro`, `Dezembro`). |
+| **C** | `Ano` | String | Ano de referência (`YYYY`, ex: `2026`). |
+| **D** | `Vencimento` | String | Data de vencimento do débito ou recebimento da receita (`DD/MM/YYYY`). |
 | **E** | `Tipo` | String | `Entrada` (Receita) ou `Saída` (Despesa). |
 | **F** | `Categoria` | String | Categoria do lançamento (ex: Alimentação, Moradia). |
-| **G** | `Descrição` | String | Nome ou descrição do lançamento. |
+| **G** | `Descricao` | String | Nome ou descrição do lançamento. |
 | **H** | `Valor_Original` | Number | Valor previsto / cadastrado inicialmente. |
 | **I** | `Valor_Final` | Number | Valor efetivamente pago / recebido. |
-| **J** | `Taxa_Desconto` | Number | Taxas ou descontos aplicados (padrão `0`). |
+| **J** | `Diferenca` | Formula | Coluna calculada por fórmula na planilha (não preenchida pelo app). |
 | **K** | `Status` | String | `Pendente`, `Pago` ou `Recebido`. |
 | **L** | `Observação` | String | Notas auxiliares do lançamento. |
 | **M** | `Gasto_Fixo` | Boolean | `TRUE` ou `FALSE`. Se `TRUE`, oculta input de valor final no modal de pagamento. |
