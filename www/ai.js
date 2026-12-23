@@ -15,11 +15,11 @@ async function updateAiTabVisibility() {
 const AI_KEYS_SHEET = 'API_Keys';
 
 const AI_MODELS = [
-  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', role: 'Parsing Estruturado' },
+  { id: 'gemini-helium', label: 'Gemini Helium', role: 'Velocidade e Eficiência' },
+  { id: 'gemini-4-carbon', label: 'Gemini Carbon', role: 'Categorização' },
   { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', role: 'Assistente Conversacional' },
   { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', role: 'Análises' },
-  { id: 'gemini-decision-2', label: 'Gemini Decision 2', role: 'Categorização' },
-  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite', role: 'Fallback Econômico' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', role: 'Parsing Estruturado' },
 ];
 
 const AI_CHAT_STORAGE_PREFIX = 'gg_ai_chat_v1';
@@ -120,26 +120,75 @@ async function fetchUserApiKeys() {
   return keys;
 }
 
+function shiftAnoMes(anoMes, deltaMonths) {
+  const match = String(anoMes || '').match(/^(\d{4})-(\d{2})$/);
+  if (!match) return '';
+  const d = new Date(Number(match[1]), Number(match[2]) - 1 + deltaMonths, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
 function buildSpreadsheetContext() {
   const activeTxs = Array.isArray(transactions) ? transactions : [];
   const categories = [...new Set(activeTxs.map((t) => t.category).filter(Boolean))];
   const getAnoMes = (t) => (typeof getTxAnoMes === 'function' ? getTxAnoMes(t) : t.anoMes);
-  const periods = [...new Set(activeTxs.map(getAnoMes).filter(Boolean))].sort().reverse();
+  const getCashflowAnoMes = (t) =>
+    typeof getTxCashflowAnoMes === 'function' ? getTxCashflowAnoMes(t) : getAnoMes(t);
+
+  const realCurrentPeriod = typeof getCurrentAnoMes === 'function'
+    ? getCurrentAnoMes()
+    : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+  const minWindowPeriod = shiftAnoMes(realCurrentPeriod, -11);
+  const maxWindowPeriod = shiftAnoMes(realCurrentPeriod, 3);
+
+  const periods = [...new Set(activeTxs.flatMap((t) => [getAnoMes(t), getCashflowAnoMes(t)]).filter(Boolean))]
+    .sort()
+    .reverse();
 
   const currentPeriod = typeof selectedPeriod !== 'undefined' && selectedPeriod && selectedPeriod !== 'Todos'
     ? selectedPeriod
-    : (periods[0] || '');
+    : realCurrentPeriod;
 
-  const resumoPorPeriodo = periods.map((p) => {
-    const items = activeTxs.filter((t) => getAnoMes(t) === p);
-    const receitas = items.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.realizedAmount ?? t.amount), 0);
-    const despesas = items.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.realizedAmount ?? t.amount), 0);
-    return { periodo: p, qtd: items.length, receitas: Number(receitas.toFixed(2)), despesas: Number(despesas.toFixed(2)) };
+  const isIn15MonthWindow = (p) => Boolean(p && p >= minWindowPeriod && p <= maxWindowPeriod);
+
+  const resumoPorPeriodo = [...periods]
+    .filter((p) => isIn15MonthWindow(p) || p === currentPeriod)
+    .sort()
+    .map((p) => {
+      const competenceItems = activeTxs.filter((t) => getAnoMes(t) === p);
+      const cashflowItems = activeTxs.filter((t) => getCashflowAnoMes(t) === p);
+      const receitas = cashflowItems
+        .filter((t) => t.type === 'Receita')
+        .reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
+      const despesas = cashflowItems
+        .filter((t) => t.type === 'Despesa')
+        .reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
+      const cumulativeItems = activeTxs.filter((t) => {
+        const cp = getCashflowAnoMes(t);
+        return Boolean(cp && cp <= p);
+      });
+      const saldoAcumulado = cumulativeItems.reduce(
+        (s, t) => s + (t.type === 'Receita' ? (t.realizedAmount ?? 0) : -(t.realizedAmount ?? 0)),
+        0
+      );
+      return {
+        periodo: p,
+        qtd: competenceItems.length,
+        receitas: Number(receitas.toFixed(2)),
+        despesas: Number(despesas.toFixed(2)),
+        saldoAcumulado: Number(saldoAcumulado.toFixed(2)),
+      };
+    })
+    .reverse();
+
+  const scopedTxs = activeTxs.filter((t) => {
+    const p = getAnoMes(t);
+    const cp = getCashflowAnoMes(t);
+    return (
+      isIn15MonthWindow(p) ||
+      isIn15MonthWindow(cp) ||
+      (selectedPeriod !== 'Todos' && (p === currentPeriod || cp === currentPeriod))
+    );
   });
-
-  const scopedTxs = currentPeriod
-    ? activeTxs.filter((t) => getAnoMes(t) === currentPeriod)
-    : activeTxs.slice(0, 100);
 
   const getExtractSummary = (t) => {
     if (!t?.uuid || typeof cardItemsByParentUuid !== 'object' || !cardItemsByParentUuid) return [];
@@ -156,28 +205,38 @@ function buildSpreadsheetContext() {
       : [];
   };
 
-  const compactTxs = scopedTxs.map((t) => ({
-    rowIndex: t.rowIndex,
-    mesReferencia: t.mesReferencia || '',
-    ano: t.ano || '',
-    periodo: getAnoMes(t),
-    vencimento: t.date,
-    tipo: t.type,
-    categoria: t.category,
-    descricao: t.desc,
-    valorOriginal: t.valOrig,
-    valorFinal: t.valFinal,
-    diferenca: calcAiDiferenca(t.valOrig, t.valFinal),
-    valor: t.amount,
-    status: t.status || 'Pendente',
-    obs: t.obs || '',
-    itensExtrato: getExtractSummary(t),
-    fixo: Boolean(t.gastoFixo),
-    recorrente: Boolean(t.recorrencia),
-    dataPagamento: t.dataPagamento || '',
-  }));
+  const compactTxs = scopedTxs.map((t) => {
+    const periodo = getAnoMes(t);
+    const periodoCaixa = getCashflowAnoMes(t);
+    return {
+      rowIndex: t.rowIndex,
+      mesReferencia: t.mesReferencia || '',
+      ano: t.ano || '',
+      periodo,
+      periodoCaixa,
+      vencimento: t.date,
+      tipo: t.type,
+      categoria: t.category,
+      descricao: t.desc,
+      valorOriginal: t.valOrig,
+      valorFinal: t.valFinal,
+      valorRealizado: Number((t.realizedAmount ?? 0).toFixed(2)),
+      diferenca: calcAiDiferenca(t.valOrig, t.valFinal),
+      valor: t.amount,
+      status: t.status || 'Pendente',
+      obs: t.obs || '',
+      itensExtrato: getExtractSummary(t),
+      fixo: Boolean(t.gastoFixo),
+      recorrente: Boolean(t.recorrencia),
+      dataPagamento: t.dataPagamento || '',
+    };
+  });
 
-  const isSettled = (status) => ['pago', 'recebido'].includes(String(status || '').trim().toLowerCase());
+  const isSettled = (status) => {
+    if (typeof isResolvedStatus === 'function') return isResolvedStatus(status);
+    const s = String(status || '').trim().toLowerCase();
+    return s !== '' && s !== 'pendente';
+  };
   const despesasPendentes = activeTxs
     .filter((t) => t.ativo && t.type === 'Despesa' && !isSettled(t.status))
     .map((t) => ({
@@ -201,11 +260,25 @@ function buildSpreadsheetContext() {
     ? getLocalIsoDate()
     : new Date().toLocaleDateString('sv-SE');
 
+  const saldoAtual = Number(
+    activeTxs
+      .filter((t) => {
+        const cp = getCashflowAnoMes(t);
+        return Boolean(cp && cp <= currentPeriod);
+      })
+      .reduce((s, t) => s + (t.type === 'Receita' ? (t.realizedAmount ?? 0) : -(t.realizedAmount ?? 0)), 0)
+      .toFixed(2)
+  );
+
   return {
     dataAtual,
+    mesAtual: realCurrentPeriod,
+    janelaHistorico: { inicio: minWindowPeriod, fim: maxWindowPeriod, totalMeses: 15 },
     periodoSelecionado: typeof selectedPeriod !== 'undefined' ? selectedPeriod : '',
     periodoDetalhado: currentPeriod,
+    saldoAtual,
     totalRegistros: activeTxs.length,
+    registrosNaJanela: compactTxs.length,
     categoriasExistentes: categories,
     resumoPorPeriodo,
     despesasPendentes,
@@ -245,6 +318,8 @@ Responda SEMPRE em JSON válido (sem markdown \`\`\`json) com a seguinte estrutu
 }
 
 REGRAS DA BASE DE DADOS ATUAL:
+- "lancamentos" contém os registros da janela de 15 meses (mês atual + 11 meses anteriores + até 3 meses futuros, além de eventuais pagamentos antecipados realizados dentro dessa janela).
+- Saldo acumulado e pagamentos antecipados: o saldo do app é mantido na virada do mês ("saldoAtual" e "saldoAcumulado" em "resumoPorPeriodo"). Quando um débito com vencimento futuro ("periodo" futuro) é pago antes ("dataPagamento" / "periodoCaixa" no mês atual ou anterior), o valor já é descontado do saldo em "periodoCaixa" — use "periodoCaixa", "dataPagamento" e "valorRealizado" para explicar para onde foi o dinheiro.
 - "date" representa o **Vencimento** (para Despesa) ou data prevista de **Recebimento** (para Receita), no formato "DD/MM/YYYY".
 - "anoMes" ("YYYY-MM", opcional) define a competência ("Mes_Referencia" + "Ano"). Se o usuário pedir um lançamento para o mês atual/filtrado ("periodoSelecionado") mas com vencimento em outro mês (ex: conta de dezembro que vence em 05/01), informe "anoMes" do mês de competência e "date" com o vencimento; se não houver divergência, pode omitir "anoMes" (ou alinhar ao mês de "date").
 - Replicação e próximo mês de itens com vencimento deslocado: sempre que replicar ou projetar um lançamento existente para o próximo mês (ex: "lança essa conta pro mês que vem"), avance "anoMes" em +1 mês (virando o ano quando passar de Dezembro para Janeiro) E avance "date" (Vencimento) em +1 mês a partir do vencimento atual do item (ex: competência Dezembro/2026 com vencimento 05/01/2027 passa para competência Janeiro/2027 com vencimento 05/02/2027).
@@ -1323,7 +1398,7 @@ function initApiKeyModal() {
   });
 }
 
-const AI_HOME_INSIGHTS_STORAGE_PREFIX = 'gg_ai_home_insights_v1';
+const AI_HOME_INSIGHTS_STORAGE_PREFIX = 'gg_ai_home_insights_v2';
 let homeAiInsightsLoading = false;
 let lastHomeAiWeekKey = '';
 let lastHomeAiData = null;
@@ -1423,30 +1498,57 @@ function formatInsightsPeriodLabel(period) {
 function buildHomeInsightsContext() {
   const activeTxs = Array.isArray(transactions) ? transactions.filter((t) => t.ativo !== false) : [];
   const getAnoMes = (t) => (typeof getTxAnoMes === 'function' ? getTxAnoMes(t) : t.anoMes);
-  const allPeriods = [...new Set(activeTxs.map(getAnoMes).filter(Boolean))].sort();
+  const getCashflowAnoMes = (t) =>
+    typeof getTxCashflowAnoMes === 'function' ? getTxCashflowAnoMes(t) : getAnoMes(t);
+  const isSettled = (status) => {
+    if (typeof isResolvedStatus === 'function') return isResolvedStatus(status);
+    const s = String(status || '').trim().toLowerCase();
+    return s !== '' && s !== 'pendente';
+  };
 
-  const currentPeriod = typeof selectedPeriod !== 'undefined' && selectedPeriod && selectedPeriod !== 'Todos'
+  const allPeriods = [...new Set(activeTxs.flatMap((t) => [getAnoMes(t), getCashflowAnoMes(t)]).filter(Boolean))].sort();
+  const isAllSelected = typeof selectedPeriod === 'undefined' || !selectedPeriod || selectedPeriod === 'Todos';
+
+  const realCurrentPeriod = typeof getCurrentAnoMes === 'function'
+    ? getCurrentAnoMes()
+    : `${new Date().getFullYear()}-${String(new Date().getMonth() + 1).padStart(2, '0')}`;
+  const currentPeriod = !isAllSelected
     ? selectedPeriod
-    : (allPeriods[allPeriods.length - 1] || '');
+    : (allPeriods.includes(realCurrentPeriod) ? realCurrentPeriod : (allPeriods[allPeriods.length - 1] || realCurrentPeriod));
 
-  const historicalCandidates = currentPeriod && typeof selectedPeriod !== 'undefined' && selectedPeriod !== 'Todos'
-    ? allPeriods.filter((p) => p < currentPeriod)
-    : allPeriods;
-  const last12Periods = (historicalCandidates.length > 0 ? historicalCandidates : allPeriods).slice(-12);
+  // Janela de 15 meses: mês atual + 11 anteriores até mês atual + 3 futuros
+  const minWindowPeriod = shiftAnoMes(currentPeriod, -11);
+  const maxWindowPeriod = shiftAnoMes(currentPeriod, 3);
+  const last12Periods = [];
+  for (let i = -11; i <= -1; i++) {
+    const p = shiftAnoMes(currentPeriod, i);
+    if (allPeriods.includes(p)) last12Periods.push(p);
+  }
+  const next3Periods = [];
+  for (let i = 1; i <= 3; i++) {
+    next3Periods.push(shiftAnoMes(currentPeriod, i));
+  }
 
   const summarizePeriod = (period) => {
-    const items = activeTxs.filter((t) => getAnoMes(t) === period);
-    const receitasRealizadas = items.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
-    const receitasPrevistas = items.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0);
-    const despesasRealizadas = items.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
-    const despesasPrevistas = items.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0);
-    const despesasFixas = items
+    const competenceItems = activeTxs.filter((t) => getAnoMes(t) === period);
+    const cashflowItems = activeTxs.filter((t) => getCashflowAnoMes(t) === period);
+    const receitasRealizadas = cashflowItems.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
+    const receitasPrevistas = competenceItems.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0);
+    const despesasRealizadas = cashflowItems.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
+    const despesasPrevistas = competenceItems.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0);
+    const despesasFixas = competenceItems
       .filter((t) => t.type === 'Despesa' && (t.gastoFixo || t.recorrencia))
       .reduce((s, t) => s + (t.valOrig || t.amount || 0), 0);
     const despesasPontuais = Math.max(0, despesasPrevistas - despesasFixas);
+    const saldoAcumulado = activeTxs
+      .filter((t) => {
+        const cp = getCashflowAnoMes(t);
+        return Boolean(cp && cp <= period);
+      })
+      .reduce((s, t) => s + (t.type === 'Receita' ? (t.realizedAmount ?? 0) : -(t.realizedAmount ?? 0)), 0);
 
     const byCat = {};
-    for (const t of items) {
+    for (const t of competenceItems) {
       if (t.type !== 'Despesa') continue;
       const cat = t.category || 'Outros';
       byCat[cat] = (byCat[cat] || 0) + (t.valOrig || t.amount || 0);
@@ -1454,15 +1556,16 @@ function buildHomeInsightsContext() {
 
     return {
       periodo: period,
-      qtd: items.length,
+      qtd: competenceItems.length,
       receitasRealizadas: Number(receitasRealizadas.toFixed(2)),
       receitasPrevistas: Number(receitasPrevistas.toFixed(2)),
       despesasRealizadas: Number(despesasRealizadas.toFixed(2)),
       despesasPrevistas: Number(despesasPrevistas.toFixed(2)),
       despesasFixas: Number(despesasFixas.toFixed(2)),
       despesasPontuais: Number(despesasPontuais.toFixed(2)),
-      saldoRealizado: Number((receitasRealizadas - despesasRealizadas).toFixed(2)),
-      saldoPrevisto: Number((receitasPrevistas - despesasPrevistas).toFixed(2)),
+      resultadoMensalRealizado: Number((receitasRealizadas - despesasRealizadas).toFixed(2)),
+      resultadoMensalPrevisto: Number((receitasPrevistas - despesasPrevistas).toFixed(2)),
+      saldoAcumulado: Number(saldoAcumulado.toFixed(2)),
       despesasPorCategoria: Object.entries(byCat)
         .sort((a, b) => b[1] - a[1])
         .slice(0, 6)
@@ -1476,7 +1579,7 @@ function buildHomeInsightsContext() {
   const projecaoDespesas = Number((historico12Meses.reduce((s, m) => s + (m.despesasPrevistas || m.despesasRealizadas), 0) / divisor).toFixed(2));
   const projecaoFixas = Number((historico12Meses.reduce((s, m) => s + (m.despesasFixas || 0), 0) / divisor).toFixed(2));
   const projecaoPontuais = Number((historico12Meses.reduce((s, m) => s + (m.despesasPontuais || 0), 0) / divisor).toFixed(2));
-  const projecaoSaldo = Number((projecaoReceitas - projecaoDespesas).toFixed(2));
+  const projecaoResultadoMensal = Number((projecaoReceitas - projecaoDespesas).toFixed(2));
 
   const recent3 = historico12Meses.slice(-3);
   const recent3Div = Math.max(recent3.length, 1);
@@ -1487,18 +1590,69 @@ function buildHomeInsightsContext() {
   const padroesEntradas = buildRecurringPatterns(historicalTxs, 'Receita', 10);
   const padroesSaidas = buildRecurringPatterns(historicalTxs, 'Despesa', 12);
 
-  const currentItems = currentPeriod
+  const proximos3Meses = next3Periods
+    .filter((p) => allPeriods.includes(p))
+    .map((p) => {
+      const items = activeTxs.filter((t) => getAnoMes(t) === p);
+      const receitasPrevistas = items.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0);
+      const despesasPrevistas = items.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0);
+      const despesasJaPagasAntecipado = items.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
+      const despesasPendentesFuturas = items
+        .filter((t) => t.type === 'Despesa' && !isSettled(t.status))
+        .reduce((s, t) => s + Number(t.amount || 0), 0);
+      return {
+        periodo: p,
+        qtd: items.length,
+        receitasPrevistas: Number(receitasPrevistas.toFixed(2)),
+        despesasPrevistas: Number(despesasPrevistas.toFixed(2)),
+        despesasJaPagasAntecipado: Number(despesasJaPagasAntecipado.toFixed(2)),
+        despesasPendentesFuturas: Number(despesasPendentesFuturas.toFixed(2)),
+      };
+    });
+
+  const currentCompetenceItems = !isAllSelected
     ? activeTxs.filter((t) => getAnoMes(t) === currentPeriod)
     : activeTxs;
-  const atualResumo = currentPeriod
+  const currentCashflowItems = !isAllSelected
+    ? activeTxs.filter((t) => getCashflowAnoMes(t) === currentPeriod)
+    : activeTxs;
+  const currentItemsMap = new Map();
+  currentCompetenceItems.forEach((t) => currentItemsMap.set(t.rowIndex, t));
+  currentCashflowItems.forEach((t) => currentItemsMap.set(t.rowIndex, t));
+  const currentItems = [...currentItemsMap.values()];
+
+  const saldoAnterior = isAllSelected
+    ? 0
+    : Number(
+        activeTxs
+          .filter((t) => {
+            const cp = getCashflowAnoMes(t);
+            return Boolean(cp && cp < currentPeriod);
+          })
+          .reduce((s, t) => s + (t.type === 'Receita' ? (t.realizedAmount ?? 0) : -(t.realizedAmount ?? 0)), 0)
+          .toFixed(2)
+      );
+  const saldoAtual = Number(
+    activeTxs
+      .filter((t) => {
+        if (isAllSelected) return true;
+        const cp = getCashflowAnoMes(t);
+        return Boolean(cp && cp <= currentPeriod);
+      })
+      .reduce((s, t) => s + (t.type === 'Receita' ? (t.realizedAmount ?? 0) : -(t.realizedAmount ?? 0)), 0)
+      .toFixed(2)
+  );
+
+  const atualResumo = !isAllSelected
     ? summarizePeriod(currentPeriod)
     : {
         periodo: 'Todos',
         qtd: currentItems.length,
-        receitasRealizadas: Number(currentItems.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.realizedAmount ?? 0), 0).toFixed(2)),
-        receitasPrevistas: Number(currentItems.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0).toFixed(2)),
-        despesasRealizadas: Number(currentItems.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.realizedAmount ?? 0), 0).toFixed(2)),
-        despesasPrevistas: Number(currentItems.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0).toFixed(2)),
+        receitasRealizadas: Number(currentCashflowItems.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.realizedAmount ?? 0), 0).toFixed(2)),
+        receitasPrevistas: Number(currentCompetenceItems.filter((t) => t.type === 'Receita').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0).toFixed(2)),
+        despesasRealizadas: Number(currentCashflowItems.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.realizedAmount ?? 0), 0).toFixed(2)),
+        despesasPrevistas: Number(currentCompetenceItems.filter((t) => t.type === 'Despesa').reduce((s, t) => s + (t.valOrig || t.amount || 0), 0).toFixed(2)),
+        saldoAcumulado: saldoAtual,
       };
 
   const entradasAtuais = currentItems
@@ -1507,27 +1661,47 @@ function buildHomeInsightsContext() {
       desc: t.desc,
       category: t.category,
       valor: Number((t.valOrig || t.amount || 0).toFixed(2)),
+      valorRealizado: Number((t.realizedAmount ?? 0).toFixed(2)),
       vencimento: t.date,
+      dataPagamento: t.dataPagamento || '',
+      periodoCompetencia: getAnoMes(t),
+      periodoCaixa: getCashflowAnoMes(t),
       status: t.status || 'Pendente',
     }))
     .slice(0, 10);
 
-  const pendentesAtual = currentItems
-    .filter((t) => t.type === 'Despesa' && !(typeof isSettledStatus === 'function' && isSettledStatus(t.status)))
+  // Inclui pendentes do mês atual + débitos atrasados de meses anteriores
+  const overdueDebits = !isAllSelected
+    ? activeTxs.filter((t) => {
+        if (t.type !== 'Despesa' || isSettled(t.status)) return false;
+        const p = getAnoMes(t);
+        return Boolean(p && p < currentPeriod);
+      })
+    : [];
+  const pendentesMap = new Map();
+  currentCompetenceItems
+    .filter((t) => t.type === 'Despesa' && !isSettled(t.status))
+    .forEach((t) => pendentesMap.set(t.rowIndex, t));
+  overdueDebits.forEach((t) => pendentesMap.set(t.rowIndex, t));
+  const pendentesList = [...pendentesMap.values()];
+
+  const pendentesAtual = pendentesList
     .map((t) => ({
       desc: t.desc,
       category: t.category,
+      periodoCompetencia: getAnoMes(t),
+      atrasado: !isAllSelected && Boolean(getAnoMes(t) && getAnoMes(t) < currentPeriod),
       valorOriginal: Number((t.valOrig || 0).toFixed(2)),
       valorRestante: Number((t.amount || 0).toFixed(2)),
       valorEmAberto: (t.valOrig || 0) === 0,
       vencimento: t.date,
     }))
-    .slice(0, 10);
+    .slice(0, 15);
 
   const despesasDetalhadasAtual = currentItems
     .filter((t) => t.type === 'Despesa')
     .sort((a, b) => (b.valOrig || b.amount || 0) - (a.valOrig || a.amount || 0))
-    .slice(0, 35)
+    .slice(0, 40)
     .map((t) => {
       const rawExtract = t.uuid && typeof cardItemsByParentUuid === 'object' && cardItemsByParentUuid
         ? (cardItemsByParentUuid[t.uuid] || [])
@@ -1540,25 +1714,53 @@ function buildHomeInsightsContext() {
         qtdRecorrencia: it.qtdRecorrencia || 0,
       }));
       const diaFechamento = rawExtract.find((it) => it.fechamento > 0)?.fechamento || 0;
+      const periodoCompetencia = getAnoMes(t);
+      const periodoCaixa = getCashflowAnoMes(t);
+      const pagamentoAntecipado = Boolean(t.dataPagamento && periodoCompetencia && periodoCaixa && periodoCompetencia > periodoCaixa);
       const item = {
         desc: t.desc,
         category: t.category,
         mesReferencia: t.mesReferencia || '',
         ano: t.ano || '',
-        dataVencimento: t.dataPagamento || t.date,
+        periodoCompetencia,
+        periodoCaixa,
+        dataVencimento: t.date,
+        dataPagamento: t.dataPagamento || '',
+        pagamentoAntecipado,
         valorPrevisto: Number((t.valOrig || 0).toFixed(2)),
         valorPago: Number((t.realizedAmount ?? 0).toFixed(2)),
         valorRestante: Number((t.amount || 0).toFixed(2)),
-        valorEmAberto: (t.valOrig || 0) === 0 && !(typeof isSettledStatus === 'function' && isSettledStatus(t.status)),
+        valorEmAberto: (t.valOrig || 0) === 0 && !isSettled(t.status),
         status: t.status || 'Pendente',
         gastoFixo: Boolean(t.gastoFixo),
-        recorrente: Boolean(t.recorrente),
+        recorrente: Boolean(t.recorrencia),
       };
       if (diaFechamento > 0) item.diaFechamento = diaFechamento;
       if (t.obs) item.obs = t.obs;
       if (extractList.length > 0) item.extratoCartao = extractList;
       return item;
     });
+
+  // Pagamentos antecipados realizados dentro da janela de 15 meses
+  const pagamentosAntecipadosJanela = activeTxs
+    .filter((t) => {
+      if (t.type !== 'Despesa' || !t.dataPagamento || (t.realizedAmount ?? 0) <= 0) return false;
+      const pComp = getAnoMes(t);
+      const pCaixa = getCashflowAnoMes(t);
+      if (!pComp || !pCaixa || pComp <= pCaixa) return false;
+      return pCaixa >= minWindowPeriod && pCaixa <= maxWindowPeriod;
+    })
+    .map((t) => ({
+      desc: t.desc,
+      category: t.category,
+      vencimento: t.date,
+      periodoCompetencia: getAnoMes(t),
+      dataPagamento: t.dataPagamento,
+      periodoCaixa: getCashflowAnoMes(t),
+      valorPago: Number((t.realizedAmount ?? 0).toFixed(2)),
+      status: t.status || 'Pago',
+    }))
+    .slice(0, 20);
 
   const historicalTxByUuid = new Map(historicalTxs.filter((t) => t.uuid).map((t) => [t.uuid, t]));
   const cardGroups = new Map();
@@ -1609,14 +1811,14 @@ function buildHomeInsightsContext() {
     padroesEntradas.map((p) => [`${String(p.category || '').toLowerCase()}|${String(p.desc || '').toLowerCase()}`, p])
   );
   const entradasJaRealizadas = Number(
-    currentItems
+    currentCashflowItems
       .filter((t) => t.type === 'Receita')
       .reduce((s, t) => s + (t.realizedAmount ?? 0), 0)
       .toFixed(2)
   );
   const entradasPrevistasRestantes = Number(
-    currentItems
-      .filter((t) => t.type === 'Receita' && !(typeof isSettledStatus === 'function' && isSettledStatus(t.status)))
+    currentCompetenceItems
+      .filter((t) => t.type === 'Receita' && !isSettled(t.status))
       .reduce((s, t) => {
         const rawRemaining = Number(t.amount || 0);
         if (rawRemaining > 0) return s + rawRemaining;
@@ -1627,23 +1829,30 @@ function buildHomeInsightsContext() {
       .toFixed(2)
   );
   const saidasJaPagas = Number(
-    currentItems
+    currentCashflowItems
       .filter((t) => t.type === 'Despesa')
       .reduce((s, t) => s + (t.realizedAmount ?? 0), 0)
       .toFixed(2)
   );
-  const saidasPendentes = Number(
-    currentItems
-      .filter((t) => t.type === 'Despesa' && !(typeof isSettledStatus === 'function' && isSettledStatus(t.status)))
+  const saidasPendentesMes = Number(
+    currentCompetenceItems
+      .filter((t) => t.type === 'Despesa' && !isSettled(t.status))
       .reduce((s, t) => s + Number(t.amount || 0), 0)
       .toFixed(2)
   );
+  const saidasPendentesAnteriores = Number(
+    overdueDebits
+      .reduce((s, t) => s + Number(t.amount || 0), 0)
+      .toFixed(2)
+  );
+  const saidasPendentes = Number((saidasPendentesMes + saidasPendentesAnteriores).toFixed(2));
   const totalEntradasEstimado = Number((entradasJaRealizadas + entradasPrevistasRestantes).toFixed(2));
-  const totalSaidasEstimado = Number((saidasJaPagas + saidasPendentes).toFixed(2));
-  const saldoFinalEstimado = Number((totalEntradasEstimado - totalSaidasEstimado).toFixed(2));
+  const totalSaidasEstimado = Number((saidasJaPagas + saidasPendentesMes).toFixed(2));
+  const resultadoMensalEstimado = Number((totalEntradasEstimado - totalSaidasEstimado).toFixed(2));
+  const saldoAcumuladoFinalEstimado = Number((saldoAtual + entradasPrevistasRestantes - saidasPendentes).toFixed(2));
 
   const extractCount = Array.isArray(cardExtractItems) ? cardExtractItems.length : 0;
-  const fingerprint = `12m-v4|${currentPeriod}|${activeTxs.length}|${atualResumo.receitasRealizadas}|${atualResumo.despesasRealizadas}|${atualResumo.despesasPrevistas}|${extractCount}`;
+  const fingerprint = `15m-v5|${currentPeriod}|${activeTxs.length}|${saldoAtual}|${atualResumo.receitasRealizadas}|${atualResumo.despesasRealizadas}|${saidasPendentes}|${extractCount}`;
   const periodLabel = formatInsightsPeriodLabel(currentPeriod || 'Todos');
 
   return {
@@ -1651,7 +1860,12 @@ function buildHomeInsightsContext() {
     dataHoje: new Date().toLocaleDateString('pt-BR'),
     currentPeriod: currentPeriod || 'Todos',
     periodLabel,
+    janelaHistorico: { inicio: minWindowPeriod, fim: maxWindowPeriod, totalMeses: 15 },
+    saldoAnterior,
+    saldoAtual,
     historico12Meses,
+    proximos3Meses,
+    pagamentosAntecipadosJanela,
     projecao12Meses: {
       mesesBase: last12Periods,
       mesesBaseCount: last12Periods.length,
@@ -1659,18 +1873,25 @@ function buildHomeInsightsContext() {
       despesasProjetadas: projecaoDespesas,
       despesasFixasProjetadas: projecaoFixas,
       despesasPontuaisProjetadas: projecaoPontuais,
-      saldoProjetado: projecaoSaldo,
+      saldoProjetado: projecaoResultadoMensal,
+      resultadoMensalProjetado: projecaoResultadoMensal,
       mediaDespesasUltimos3Meses,
     },
     previsaoPeriodoAtual: {
       periodo: periodLabel,
+      saldoAnterior,
+      saldoAtual,
       entradasJaRealizadas,
       entradasPrevistasRestantes,
       totalEntradasEstimado,
       saidasJaPagas,
+      saidasPendentesMes,
+      saidasPendentesAnteriores,
       saidasPendentes,
       totalSaidasEstimado,
-      saldoFinalEstimado,
+      resultadoMensalEstimado,
+      saldoFinalEstimado: resultadoMensalEstimado,
+      saldoAcumuladoFinalEstimado,
     },
     padroesEntradas,
     padroesSaidas,
@@ -1710,9 +1931,9 @@ function renderHomeAiInsights(data, ctx = null) {
           <span>A pagar: ${escapeAiHtml(fmt(forecast.saidasPendentes))}</span>
         </div>
         <div class="ai-forecast-cell">
-          <small>Saldo estimado</small>
-          <strong class="${forecast.saldoFinalEstimado >= 0 ? 'income-text' : 'expense-text'}">${escapeAiHtml(fmt(forecast.saldoFinalEstimado))}</strong>
-          <span>Fixas méd.: ${escapeAiHtml(fmt(ctx?.projecao12Meses?.despesasFixasProjetadas || 0))}</span>
+          <small>Saldo final est.</small>
+          <strong class="${(forecast.saldoAcumuladoFinalEstimado ?? forecast.saldoFinalEstimado) >= 0 ? 'income-text' : 'expense-text'}">${escapeAiHtml(fmt(forecast.saldoAcumuladoFinalEstimado ?? forecast.saldoFinalEstimado))}</strong>
+          <span>Mês: ${escapeAiHtml(fmt(forecast.resultadoMensalEstimado ?? forecast.saldoFinalEstimado))}</span>
         </div>
       </div>`
     : '';
@@ -1796,33 +2017,36 @@ async function refreshHomeAiInsights(forceRefresh = false) {
   container.innerHTML = '<p class="ai-insights-placeholder">Analisando os últimos 12 meses e o período atual...</p>';
 
   const systemPrompt = `Você é um consultor financeiro pessoal direto e prático.
-Analise os dados financeiros do usuário em JSON:
-- "dataHoje" e "periodLabel": data atual e período analisado (ex: Dez/2026).
-- "historico12Meses": até 12 meses anteriores com receitas, despesas totais, "despesasFixas" (fixas/recorrentes) vs "despesasPontuais" (eventuais/"outros"), saldo e categorias.
-- "projecao12Meses": média mensal projetada (base 12 meses) separando "despesasFixasProjetadas" e "despesasPontuaisProjetadas", além de "mediaDespesasUltimos3Meses".
-- "previsaoPeriodoAtual": previsão consolidada de quanto ainda vai entrar ("entradasPrevistasRestantes"), quanto ainda vai sair ("saidasPendentes"), totais estimados e "saldoFinalEstimado" para o período atual.
-- "padroesEntradas" e "padroesSaidas": histórico de entradas e saídas recorrentes com "diaTipicoRecebimentoOuPagamento" (data real) e valor médio.
-- "padroesExtratoCartao", "entradasAtuais", "pendentesAtual" e "despesasDetalhadasAtual": detalhes reais das contas, "diaFechamento"/"dataVencimento" de faturas, "obs" e compras individuais/parcelas em "extratoCartao".
+Analise os dados financeiros do usuário em JSON (janela de até 15 meses: mês atual + 11 anteriores + até 3 futuros):
+- "dataHoje", "periodLabel", "saldoAnterior" (saldo acumulado vindo de meses anteriores) e "saldoAtual" (saldo acumulado real hoje, mantido na virada do mês — idêntico ao card "Saldo atual" do app).
+- "historico12Meses": até 11 meses anteriores com receitas/despesas realizadas (por data de pagamento/caixa), previstas (por competência), "despesasFixas" vs "despesasPontuais", "resultadoMensalRealizado" e "saldoAcumulado".
+- "proximos3Meses": previsão dos próximos 3 meses futuros (incluindo "despesasJaPagasAntecipado" e "despesasPendentesFuturas").
+- "pagamentosAntecipadosJanela": débitos com vencimento futuro pagos antecipadamente dentro da janela de 15 meses (mostra "periodoCompetencia", "periodoCaixa", "dataPagamento" e "valorPago" para explicar exatamente para onde saiu o dinheiro do saldo).
+- "projecao12Meses": média mensal projetada (base meses anteriores) separando "despesasFixasProjetadas" e "despesasPontuaisProjetadas", além de "mediaDespesasUltimos3Meses".
+- "previsaoPeriodoAtual": previsão consolidada com "saldoAnterior", "saldoAtual", "entradasJaRealizadas" (caixa do mês), "entradasPrevistasRestantes", "saidasJaPagas" (caixa do mês, incluindo pagamentos antecipados de meses futuros), "saidasPendentesMes", "saidasPendentesAnteriores", "saidasPendentes", "resultadoMensalEstimado" (receita - despesa do mês) e "saldoAcumuladoFinalEstimado" (saldo total real ao fim do mês após pendências).
+- "padroesEntradas" e "padroesSaidas": histórico de entradas e saídas recorrentes com "diaTipicoRecebimentoOuPagamento" e valor médio.
+- "padroesExtratoCartao", "entradasAtuais", "pendentesAtual" (incluindo "atrasado": true para débitos não pagos de meses anteriores) e "despesasDetalhadasAtual" (incluindo "pagamentoAntecipado", "periodoCompetencia", "periodoCaixa", "diaFechamento", "dataVencimento", "dataPagamento", "obs" e "extratoCartao").
 
 OBJETIVO DA ANÁLISE:
-1. Avalie a previsão de entradas x saídas de "previsaoPeriodoAtual" (considerando o que já entrou/saiu e o que falta entrar/vencer) frente à média histórica de 12 meses (fixos vs pontuais).
-2. Diga claramente se há **risco de quebrar/déficit** no período (ou descasamento de datas antes da próxima entrada prevista em "padroesEntradas") OU se há **folga para reserva de emergência / investimentos**, sugerindo um valor realista em R$ que pode ser guardado sem comprometer as contas pendentes.
-3. Quando uma entrada pendente em "entradasAtuais" estiver com valor 0, use "padroesEntradas" para estimar valor e dia real de recebimento. Quando uma despesa em "pendentesAtual" ou "despesasDetalhadasAtual" estiver com "valorEmAberto": true (valorPrevisto 0), use "padroesSaidas" para estimar o gasto e lembre o usuário de atualizar quando a conta/boleto chegar.
-4. Considere "diaFechamento" e "dataVencimento" das faturas (lembrando que itens de um "mesReferencia"/"ano" podem ter "dataVencimento" no mês seguinte) e cite compras/parcelas específicas de "extratoCartao" quando relevantes.
+1. NUNCA confunda o **resultado mensal** ("resultadoMensalEstimado") com o **saldo acumulado real** ("saldoAtual" / "saldoAcumuladoFinalEstimado"). Se o usuário tem saldo acumulado alto (ex: reserva de dezenas de milhares), NÃO diga que ele está "sem dinheiro" ou "vai quebrar/ficar sem saldo para pagar a fatura"; diga com precisão se o **mês** fecha no azul ou no vermelho (superávit/déficit mensal) e qual será o **saldo acumulado final**.
+2. Quando houver pagamentos antecipados em "pagamentosAntecipadosJanela" ou em "despesasDetalhadasAtual" ("pagamentoAntecipado": true), explique que o valor já saiu do saldo no mês do pagamento ("periodoCaixa" / "dataPagamento") para quitar um débito de competência futura ("periodoCompetencia").
+3. Destaque eventuais débitos atrasados de meses anteriores ("atrasado": true em "pendentesAtual") e o impacto dos "proximos3Meses".
+4. Quando uma entrada pendente em "entradasAtuais" estiver com valor 0, use "padroesEntradas" para estimar valor e dia real de recebimento. Quando uma despesa em "pendentesAtual" ou "despesasDetalhadasAtual" estiver com "valorEmAberto": true, use "padroesSaidas" para estimar e lembre o usuário de atualizar quando o boleto chegar.
+5. Considere "diaFechamento" e "dataVencimento" das faturas e cite compras/parcelas específicas de "extratoCartao" quando relevantes.
 
 REGRAS DE RESPOSTA (JSON ESTRITO):
 Retorne APENAS um JSON válido com:
 {
-  "resumoProjecao": "1 frase curta resumindo o cenário do período (se fecha no azul com margem para reserva/investimento ou se há risco de aperto/déficit frente às médias fixa e pontual).",
+  "resumoProjecao": "1 frase curta resumindo o cenário real: saldo acumulado estimado e se o resultado do mês fecha positivo ou negativo frente às médias fixa e pontual.",
   "mensagens": [
     {
       "tipo": "critica" | "aviso" | "sugestao",
       "titulo": "Título curto (2 a 5 palavras)",
-      "texto": "Mensagem objetiva, citando valores em R$, datas de entrada/saída, risco de caixa ou valor sugerido para reserva/investimento."
+      "texto": "Mensagem objetiva, citando valores em R$, datas de entrada/saída, pagamentos antecipados e diferença entre resultado mensal e saldo acumulado."
     }
   ]
 }
-Gere de 2 a 4 mensagens variadas (misturando crítica, aviso e sugestão conforme os dados reais). Seja específico aos números e datas fornecidos.`;
+Gere de 2 a 4 mensagens variadas (conforme os dados reais — use "critica" apenas para problemas reais, não para saldo acumulado confortável com déficit mensal pontual). Seja específico aos números e datas fornecidos.`;
 
   try {
     const { parsed } = await requestGeminiJson({

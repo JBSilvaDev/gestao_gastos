@@ -331,6 +331,16 @@ function isSettledStatus(status) {
   return ['pago', 'recebido'].includes(String(status || '').trim().toLowerCase());
 }
 
+function isClosedNonFinancialStatus(status) {
+  const s = String(status || '').trim().toLowerCase();
+  return s.includes('isento') || s.includes('cancelado');
+}
+
+function isResolvedStatus(status) {
+  const s = String(status || '').trim().toLowerCase();
+  return s !== '' && s !== 'pendente';
+}
+
 function appendCardObs(existingObs, newObsText, amountVal) {
   const cleanNew = String(newObsText || '').trim();
   const formattedAmt = Number(amountVal || 0).toFixed(2).replace('.', ',');
@@ -424,6 +434,12 @@ function getTxAnoMes(t) {
   const match = String(t.date || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   if (match) return `${match[3]}-${match[2]}`;
   return '';
+}
+
+function getTxCashflowAnoMes(t) {
+  const payMatch = String(t.dataPagamento || '').trim().match(/^(\d{2})\/(\d{2})\/(\d{4})/);
+  if (payMatch) return `${payMatch[3]}-${payMatch[2]}`;
+  return getTxAnoMes(t);
 }
 
 function populatePeriods() {
@@ -894,16 +910,21 @@ async function loadTransactions(skipBaseReplication = false, skipCardReplication
       const valFinal = parseBRL(row[8]);
       const status = str(row[10]);
       const settled = isSettledStatus(status);
-      const isPartialExpense = !settled && type === 'Despesa' && valFinal > 0;
+      const closedNonFinancial = isClosedNonFinancialStatus(status);
+      const isPartialExpense = !settled && !closedNonFinancial && type === 'Despesa' && valFinal > 0;
       const remainingAmount = isPartialExpense
         ? Math.max(0, Number((valOrig - valFinal).toFixed(2)))
         : valOrig;
-      const amount = settled
-        ? (valFinal > 0 ? valFinal : valOrig)
-        : remainingAmount;
-      const realizedAmount = settled
-        ? amount
-        : (type === 'Despesa' && valFinal > 0 ? valFinal : 0);
+      const amount = closedNonFinancial
+        ? 0
+        : settled
+          ? (valFinal > 0 ? valFinal : valOrig)
+          : remainingAmount;
+      const realizedAmount = closedNonFinancial
+        ? 0
+        : settled
+          ? amount
+          : (type === 'Despesa' && valFinal > 0 ? valFinal : 0);
       const obs = str(row[11]);
       const gastoFixo = isSheetTrue(row[12]);
       const dataPagamento = str(row[13]);
@@ -982,14 +1003,31 @@ function renderAll() {
 }
 
 function renderSummary() {
-  const list = getPeriodTransactions();
+  const isAll = selectedPeriod === 'Todos';
+  const list = isAll
+    ? transactions
+    : transactions.filter((t) => getTxCashflowAnoMes(t) === selectedPeriod);
+
   const income = list
     .filter((t) => t.type === 'Receita')
     .reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
   const expense = list
     .filter((t) => t.type === 'Despesa')
     .reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
-  const balance = income - expense;
+
+  const cumulativeList = isAll
+    ? transactions
+    : transactions.filter((t) => {
+        const cashflowPeriod = getTxCashflowAnoMes(t);
+        return Boolean(cashflowPeriod && cashflowPeriod <= selectedPeriod);
+      });
+  const cumulativeIncome = cumulativeList
+    .filter((t) => t.type === 'Receita')
+    .reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
+  const cumulativeExpense = cumulativeList
+    .filter((t) => t.type === 'Despesa')
+    .reduce((s, t) => s + (t.realizedAmount ?? 0), 0);
+  const balance = cumulativeIncome - cumulativeExpense;
 
   totalIncomeEl.textContent = formatBRL(income);
   totalExpenseEl.textContent = formatBRL(expense);
@@ -1063,14 +1101,15 @@ function renderCharts(periodList) {
     let sortKey = '9999-99-99';
     let label = t.date || 'Sem data';
     if (isAllPeriods) {
-      const anoMes = getTxAnoMes(t);
+      const anoMes = getTxCashflowAnoMes(t);
       if (/^\d{4}-\d{2}$/.test(anoMes)) {
         sortKey = anoMes;
         const [y, m] = anoMes.split('-');
         label = `${m}/${y}`;
       }
     } else {
-      const match = String(t.date || '').match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+      const effectiveDate = t.dataPagamento || t.date;
+      const match = String(effectiveDate || '').match(/^(\d{2})\/(\d{2})\/(\d{4})/);
       if (match) {
         sortKey = `${match[3]}-${match[2]}-${match[1]}`;
         label = `${match[1]}/${match[2]}`;
@@ -1123,18 +1162,45 @@ const sectionCollapsed = { pending: false, settled: true };
 function renderList() {
   const list = getPeriodTransactions();
   const filter = filterType.value;
-  const filtered = (filter === 'Todos' ? list : list.filter((t) => t.type === filter))
-    .slice()
-    .sort((a, b) => parseBrDateTimeMs(b.createdAt) - parseBrDateTimeMs(a.createdAt) || b.rowIndex - a.rowIndex);
+  const sortTx = (a, b) =>
+    parseBrDateTimeMs(b.createdAt) - parseBrDateTimeMs(a.createdAt) || b.rowIndex - a.rowIndex;
+  const matchesTypeFilter = (t) => filter === 'Todos' || t.type === filter;
+  const filtered = list.filter(matchesTypeFilter).slice().sort(sortTx);
 
   txList.innerHTML = '';
 
-  const isSettled = (t) => {
-    const s = String(t.status || '').trim().toLowerCase();
-    return s === 'pago' || s === 'recebido';
-  };
-  const pendingItems = filtered.filter((t) => !isSettled(t));
-  const settledItems = filtered.filter((t) => isSettled(t));
+  const isSettled = (t) => isResolvedStatus(t.status);
+
+  const referencePeriod = selectedPeriod === 'Todos' ? getCurrentAnoMes() : selectedPeriod;
+  const pendingMap = new Map();
+  filtered
+    .filter((t) => !isSettled(t))
+    .forEach((t) => pendingMap.set(t.rowIndex, t));
+
+  // Débitos não pagos de meses anteriores devem aparecer nas pendências independente do filtro aplicado
+  transactions.forEach((t) => {
+    if (t.type !== 'Despesa' || isSettled(t)) return;
+    const txPeriod = getTxAnoMes(t);
+    if (txPeriod && txPeriod < referencePeriod && !pendingMap.has(t.rowIndex)) {
+      pendingMap.set(t.rowIndex, t);
+    }
+  });
+  const pendingItems = [...pendingMap.values()].sort(sortTx);
+
+  const settledMap = new Map();
+  filtered
+    .filter((t) => isSettled(t))
+    .forEach((t) => settledMap.set(t.rowIndex, t));
+
+  if (selectedPeriod !== 'Todos') {
+    transactions.forEach((t) => {
+      if (!isSettled(t) || !matchesTypeFilter(t)) return;
+      if (getTxCashflowAnoMes(t) === selectedPeriod && !settledMap.has(t.rowIndex)) {
+        settledMap.set(t.rowIndex, t);
+      }
+    });
+  }
+  const settledItems = [...settledMap.values()].sort(sortTx);
 
   const renderGroup = (key, title, items) => {
     const isCollapsed = sectionCollapsed[key];
@@ -1157,7 +1223,7 @@ function renderList() {
       li.innerHTML = `
       <div class="tx-info">
         <strong>${escapeHtml(tx.desc)}</strong>
-        <small>${tx.date ? `Venc. ${escapeHtml(tx.date)} • ` : ''}${escapeHtml(tx.category)} • ${escapeHtml(tx.type)}${childCount ? ` • ${childCount} ${childCount === 1 ? 'item' : 'itens'} no extrato` : ''}${tx.dataPagamento ? ` • Pago em ${escapeHtml(tx.dataPagamento)}` : ''}${isPartial ? ` • Pago parcial: ${formatBRL(tx.valFinal)} de ${formatBRL(tx.valOrig)}` : ''}</small>
+        <small>${tx.date ? `Venc. ${escapeHtml(tx.date)} • ` : ''}${escapeHtml(tx.category)} • ${escapeHtml(tx.type)}${isClosedNonFinancialStatus(tx.status) ? ` • ${escapeHtml(tx.status)}` : ''}${childCount ? ` • ${childCount} ${childCount === 1 ? 'item' : 'itens'} no extrato` : ''}${tx.dataPagamento ? ` • Pago em ${escapeHtml(tx.dataPagamento)}` : ''}${isPartial ? ` • Pago parcial: ${formatBRL(tx.valFinal)} de ${formatBRL(tx.valOrig)}` : ''}</small>
       </div>
       <div class="tx-right">
         <span class="tx-amount ${tx.type === 'Receita' ? 'income' : 'expense'}">
