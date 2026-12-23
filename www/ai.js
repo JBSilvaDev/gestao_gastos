@@ -247,6 +247,7 @@ Responda SEMPRE em JSON válido (sem markdown \`\`\`json) com a seguinte estrutu
 REGRAS DA BASE DE DADOS ATUAL:
 - "date" representa o **Vencimento** (para Despesa) ou data prevista de **Recebimento** (para Receita), no formato "DD/MM/YYYY".
 - "anoMes" ("YYYY-MM", opcional) define a competência ("Mes_Referencia" + "Ano"). Se o usuário pedir um lançamento para o mês atual/filtrado ("periodoSelecionado") mas com vencimento em outro mês (ex: conta de dezembro que vence em 05/01), informe "anoMes" do mês de competência e "date" com o vencimento; se não houver divergência, pode omitir "anoMes" (ou alinhar ao mês de "date").
+- Replicação e próximo mês de itens com vencimento deslocado: sempre que replicar ou projetar um lançamento existente para o próximo mês (ex: "lança essa conta pro mês que vem"), avance "anoMes" em +1 mês (virando o ano quando passar de Dezembro para Janeiro) E avance "date" (Vencimento) em +1 mês a partir do vencimento atual do item (ex: competência Dezembro/2026 com vencimento 05/01/2027 passa para competência Janeiro/2027 com vencimento 05/02/2027).
 - Valores em aberto ("amount": 0): o sistema PERMITE registrar lançamentos com valor 0 quando o usuário ainda não sabe o valor (ex: conta de água/luz fixa sem valor definido ou boleto futuro sem valor). Nunca diga que um item pendente com "valorOriginal": 0 custa "grátis" — trate como valor em aberto / a definir.
 - "diferenca" = "valorOriginal - valorFinal" (calculada automaticamente pelo sistema). Em pagamentos parciais de despesa (ex: "paguei 100 da conta de 300"), use "update" com "paidAmount": 100 e "status": "Pendente" (mantendo o valor original para abater o saldo). Se a conta estava com "valorOriginal": 0 e foi paga agora (ex: "paguei a luz, deu 120"), use "update" com "status": "Pago" e "amount": 120.
 
@@ -1542,6 +1543,8 @@ function buildHomeInsightsContext() {
       const item = {
         desc: t.desc,
         category: t.category,
+        mesReferencia: t.mesReferencia || '',
+        ano: t.ano || '',
         dataVencimento: t.dataPagamento || t.date,
         valorPrevisto: Number((t.valOrig || 0).toFixed(2)),
         valorPago: Number((t.realizedAmount ?? 0).toFixed(2)),
@@ -1805,7 +1808,7 @@ OBJETIVO DA ANÁLISE:
 1. Avalie a previsão de entradas x saídas de "previsaoPeriodoAtual" (considerando o que já entrou/saiu e o que falta entrar/vencer) frente à média histórica de 12 meses (fixos vs pontuais).
 2. Diga claramente se há **risco de quebrar/déficit** no período (ou descasamento de datas antes da próxima entrada prevista em "padroesEntradas") OU se há **folga para reserva de emergência / investimentos**, sugerindo um valor realista em R$ que pode ser guardado sem comprometer as contas pendentes.
 3. Quando uma entrada pendente em "entradasAtuais" estiver com valor 0, use "padroesEntradas" para estimar valor e dia real de recebimento. Quando uma despesa em "pendentesAtual" ou "despesasDetalhadasAtual" estiver com "valorEmAberto": true (valorPrevisto 0), use "padroesSaidas" para estimar o gasto e lembre o usuário de atualizar quando a conta/boleto chegar.
-4. Considere "diaFechamento" e "dataVencimento" das faturas e cite compras/parcelas específicas de "extratoCartao" quando relevantes.
+4. Considere "diaFechamento" e "dataVencimento" das faturas (lembrando que itens de um "mesReferencia"/"ano" podem ter "dataVencimento" no mês seguinte) e cite compras/parcelas específicas de "extratoCartao" quando relevantes.
 
 REGRAS DE RESPOSTA (JSON ESTRITO):
 Retorne APENAS um JSON válido com:
