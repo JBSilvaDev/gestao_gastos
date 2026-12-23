@@ -158,11 +158,16 @@ function buildSpreadsheetContext() {
 
   const compactTxs = scopedTxs.map((t) => ({
     rowIndex: t.rowIndex,
-    data: t.date,
+    mesReferencia: t.mesReferencia || '',
+    ano: t.ano || '',
     periodo: getAnoMes(t),
+    vencimento: t.date,
     tipo: t.type,
     categoria: t.category,
     descricao: t.desc,
+    valorOriginal: t.valOrig,
+    valorFinal: t.valFinal,
+    diferenca: calcAiDiferenca(t.valOrig, t.valFinal),
     valor: t.amount,
     status: t.status || 'Pendente',
     obs: t.obs || '',
@@ -177,10 +182,15 @@ function buildSpreadsheetContext() {
     .filter((t) => t.ativo && t.type === 'Despesa' && !isSettled(t.status))
     .map((t) => ({
       rowIndex: t.rowIndex,
-      data: t.date,
+      mesReferencia: t.mesReferencia || '',
+      ano: t.ano || '',
       periodo: getAnoMes(t),
+      vencimento: t.date,
       categoria: t.category,
       descricao: t.desc,
+      valorOriginal: t.valOrig,
+      valorFinal: t.valFinal,
+      diferenca: calcAiDiferenca(t.valOrig, t.valFinal),
       valor: t.amount,
       status: t.status || 'Pendente',
       obs: t.obs || '',
@@ -224,15 +234,21 @@ Responda SEMPRE em JSON válido (sem markdown \`\`\`json) com a seguinte estrutu
   "actions": [
     // Opcional: inclua apenas se o usuário pediu para inserir, alterar ou desativar algo.
     // Para INSERIR (para cartão novo com 1 ou vários itens de extrato, use "items": [{ "date": "DD/MM/YYYY", "desc": "...", "amount": 45.50, "recorrente": false, "qtdRecorrencia": 0 }]):
-    // { "type": "insert", "data": { "date": "DD/MM/YYYY", "type": "Despesa" | "Receita", "category": "...", "desc": "...", "amount": 123.45, "status": "Pago" | "Pendente", "obs": "...", "gastoFixo": false, "recorrencia": false, "isCreditCard": false, "items": [] } }
+    // { "type": "insert", "data": { "date": "DD/MM/YYYY", "anoMes": "YYYY-MM", "type": "Despesa" | "Receita", "category": "...", "desc": "...", "amount": 123.45, "status": "Pago" | "Recebido" | "Pendente", "obs": "...", "gastoFixo": false, "recorrencia": false, "isCreditCard": false, "items": [] } }
     // Para SOMAR gasto ou ABATER entrada/pagamento antecipado em cartão de crédito existente (atualiza o total do item pai e cria item filho no extrato do cartão):
     // { "type": "add_to_existing", "rowIndex": 12, "addAmount": 45.50, "obsEntry": "Almoço", "date": "DD/MM/YYYY", "isEntry": false, "recorrente": false, "qtdRecorrencia": 0 } (use "isEntry": true quando for pagamento antecipado, estorno ou abatimento para reduzir o total da fatura; use "recorrente": true e "qtdRecorrencia": 0 para assinatura contínua, ou "qtdRecorrencia": N >= 2 para compra parcelada em N vezes)
-    // Para ALTERAR:
-    // { "type": "update", "rowIndex": 12, "data": { "date": "...", "type": "...", "category": "...", "desc": "...", "amount": 123.45, "status": "...", "obs": "...", "gastoFixo": false, "recorrencia": false } }
+    // Para ALTERAR (use "paidAmount" ou "valFinal" para pagamento parcial/valor final pago diferente do original):
+    // { "type": "update", "rowIndex": 12, "data": { "date": "...", "anoMes": "YYYY-MM", "type": "...", "category": "...", "desc": "...", "amount": 123.45, "paidAmount": 0, "status": "...", "obs": "...", "gastoFixo": false, "recorrencia": false } }
     // Para DESATIVAR:
     // { "type": "deactivate", "rowIndex": 12 }
   ]
 }
+
+REGRAS DA BASE DE DADOS ATUAL:
+- "date" representa o **Vencimento** (para Despesa) ou data prevista de **Recebimento** (para Receita), no formato "DD/MM/YYYY".
+- "anoMes" ("YYYY-MM", opcional) define a competência ("Mes_Referencia" + "Ano"). Se o usuário pedir um lançamento para o mês atual/filtrado ("periodoSelecionado") mas com vencimento em outro mês (ex: conta de dezembro que vence em 05/01), informe "anoMes" do mês de competência e "date" com o vencimento; se não houver divergência, pode omitir "anoMes" (ou alinhar ao mês de "date").
+- Valores em aberto ("amount": 0): o sistema PERMITE registrar lançamentos com valor 0 quando o usuário ainda não sabe o valor (ex: conta de água/luz fixa sem valor definido ou boleto futuro sem valor). Nunca diga que um item pendente com "valorOriginal": 0 custa "grátis" — trate como valor em aberto / a definir.
+- "diferenca" = "valorOriginal - valorFinal" (calculada automaticamente pelo sistema). Em pagamentos parciais de despesa (ex: "paguei 100 da conta de 300"), use "update" com "paidAmount": 100 e "status": "Pendente" (mantendo o valor original para abater o saldo). Se a conta estava com "valorOriginal": 0 e foi paga agora (ex: "paguei a luz, deu 120"), use "update" com "status": "Pago" e "amount": 120.
 
 REGRAS PARA GASTOS E ABATIMENTOS NO CARTÃO DE CRÉDITO (EXCLUSIVO PARA CARTÃO DE CRÉDITO):
 - IMPORTANTE: As regras abaixo (itens filhos no extrato / "items" / "add_to_existing" com "isEntry") aplicam-se EXCLUSIVAMENTE a lançamentos de **Cartão de Crédito**. Lançamentos de outros tipos (despesas comuns, PIX, débito, contas fixas, receitas, pagamentos de outras contas) DEVEM seguir o registro normal diretamente na tabela principal ("Base_Dados") via "insert" ou "update".
@@ -372,6 +388,11 @@ function toAnoMes(brDate) {
   return getCurrentAnoMes();
 }
 
+function calcAiDiferenca(valOrig, valFinal) {
+  if (typeof computeDiferenca === 'function') return computeDiferenca(valOrig, valFinal);
+  return Number(((Number(valOrig) || 0) - (Number(valFinal) || 0)).toFixed(2));
+}
+
 function parseAiAmount(val) {
   if (typeof parseBRL === 'function') return parseBRL(val);
   const num = Number(val);
@@ -412,8 +433,15 @@ async function executeAiActions(actions) {
   for (const action of orderedActions) {
     if (action.type === 'insert' && action.data) {
       const d = action.data;
+      const hasExplicitDate = Boolean(d.date);
       const brDate = normalizeAiBrDate(d.date);
-      const anoMes = toAnoMes(brDate);
+      const explicitAnoMes = /^\d{4}-\d{2}$/.test(String(d.anoMes || '').trim())
+        ? String(d.anoMes).trim()
+        : '';
+      const activeFilterPeriod = typeof selectedPeriod !== 'undefined' && /^\d{4}-\d{2}$/.test(selectedPeriod)
+        ? selectedPeriod
+        : '';
+      const anoMes = explicitAnoMes || (hasExplicitDate ? toAnoMes(brDate) : (activeFilterPeriod || toAnoMes(brDate)));
       const tipoSheet = (d.type || '').toLowerCase().startsWith('receit') || (d.type || '').toLowerCase().startsWith('entrad')
         ? 'Entrada'
         : 'Saída';
@@ -462,7 +490,7 @@ async function executeAiActions(actions) {
         d.desc || d.category || 'Lançamento IA',
         valOrig,
         valFinal,
-        null,
+        calcAiDiferenca(valOrig, valFinal),
         status,
         hasCardItems ? '' : (d.obs || ''),
         d.gastoFixo ? 'TRUE' : 'FALSE',
@@ -576,24 +604,61 @@ async function executeAiActions(actions) {
 
       const d = action.data;
       const brDate = d.date ? normalizeAiBrDate(d.date) : existing.date;
-      const anoMes = d.date ? toAnoMes(brDate) : (existing.anoMes || toAnoMes(brDate));
+      const explicitAnoMes = /^\d{4}-\d{2}$/.test(String(d.anoMes || '').trim())
+        ? String(d.anoMes).trim()
+        : '';
+      const anoMes = explicitAnoMes || (d.date ? toAnoMes(brDate) : (existing.anoMes || toAnoMes(brDate)));
       const mesReferencia = typeof getMesReferenciaFromAnoMes === 'function' ? getMesReferenciaFromAnoMes(anoMes) : '';
       const anoRef = typeof getAnoFromAnoMes === 'function' ? getAnoFromAnoMes(anoMes) : '';
       const tipoRaw = d.type || existing.type;
       const tipoSheet = tipoRaw.toLowerCase().startsWith('receit') || tipoRaw.toLowerCase().startsWith('entrad')
         ? 'Entrada'
         : 'Saída';
-      const amountNum = d.amount !== undefined ? parseAiAmount(d.amount) : existing.amount;
-      const status = d.status !== undefined ? d.status : existing.status;
-      const isSettledStatus = ['pago', 'recebido'].includes(String(status || '').trim().toLowerCase());
-      const dataPag = isSettledStatus ? (existing.dataPagamento || brDate) : '';
-      const valOrig = isSettledStatus && existing.valOrig > 0 ? existing.valOrig : amountNum;
-      const valFinal = isSettledStatus ? amountNum : '';
+      const hasPaidInput = d.paidAmount !== undefined || d.valFinal !== undefined;
+      const paidDelta = d.paidAmount !== undefined
+        ? parseAiAmount(d.paidAmount)
+        : (d.valFinal !== undefined ? Math.max(0, parseAiAmount(d.valFinal) - (existing.valFinal || 0)) : 0);
+      const amountNum = d.amount !== undefined ? parseAiAmount(d.amount) : (existing.valOrig || existing.amount);
+      let status = d.status !== undefined ? d.status : existing.status;
+      let isSettledStatus = ['pago', 'recebido'].includes(String(status || '').trim().toLowerCase());
+      let valOrig = (isSettledStatus || hasPaidInput) && existing.valOrig > 0
+        ? (d.amount !== undefined && d.amount !== existing.amount ? amountNum : existing.valOrig)
+        : amountNum;
+      let valFinal = '';
+      let dataPag = '';
+      let finalObs = d.obs ?? existing.obs;
 
+      if (hasPaidInput && !isSettledStatus && tipoSheet === 'Saída' && valOrig > 0) {
+        const prevPaid = existing.valFinal > 0 ? existing.valFinal : 0;
+        const totalPaid = d.valFinal !== undefined
+          ? parseAiAmount(d.valFinal)
+          : Number((prevPaid + Math.max(0, paidDelta)).toFixed(2));
+        valFinal = totalPaid;
+        dataPag = brDate;
+        if (Number((valOrig - totalPaid).toFixed(2)) <= 0) {
+          status = 'Pago';
+          isSettledStatus = true;
+        } else {
+          status = 'Pendente';
+          const mmYy = `${brDate.slice(3, 5)}/${brDate.slice(8, 10)}`;
+          const partialNote = `Parcial (${mmYy}) R$ ${Number(paidDelta || totalPaid).toFixed(2).replace('.', ',')}`;
+          if (!String(finalObs || '').includes(partialNote)) {
+            finalObs = finalObs ? `${finalObs} | ${partialNote}` : partialNote;
+          }
+        }
+      } else if (isSettledStatus) {
+        valOrig = existing.valOrig > 0 && d.amount === undefined ? existing.valOrig : amountNum;
+        valFinal = d.valFinal !== undefined
+          ? parseAiAmount(d.valFinal)
+          : (d.paidAmount !== undefined ? parseAiAmount(d.paidAmount) : amountNum);
+        dataPag = existing.dataPagamento || brDate;
+      }
+
+      const diferenca = calcAiDiferenca(valOrig, valFinal);
       const updates = [
         { range: `${SHEET_NAME}!B${existing.rowIndex}:D${existing.rowIndex}`, values: [[mesReferencia, anoRef, brDate]] },
-        { range: `${SHEET_NAME}!E${existing.rowIndex}:I${existing.rowIndex}`, values: [[tipoSheet, d.category ?? existing.category, d.desc ?? existing.desc, valOrig, valFinal]] },
-        { range: `${SHEET_NAME}!K${existing.rowIndex}:O${existing.rowIndex}`, values: [[status, d.obs ?? existing.obs, (d.gastoFixo ?? existing.gastoFixo) ? 'TRUE' : 'FALSE', dataPag, (d.recorrencia ?? existing.recorrencia) ? 'TRUE' : 'FALSE']] },
+        { range: `${SHEET_NAME}!E${existing.rowIndex}:J${existing.rowIndex}`, values: [[tipoSheet, d.category ?? existing.category, d.desc ?? existing.desc, valOrig, valFinal, diferenca]] },
+        { range: `${SHEET_NAME}!K${existing.rowIndex}:O${existing.rowIndex}`, values: [[status, finalObs, (d.gastoFixo ?? existing.gastoFixo) ? 'TRUE' : 'FALSE', dataPag, (d.recorrencia ?? existing.recorrencia) ? 'TRUE' : 'FALSE']] },
         { range: `${SHEET_NAME}!R${existing.rowIndex}`, values: [[nowBr]] },
       ];
 
@@ -737,6 +802,7 @@ async function executeAiActions(actions) {
               valueInputOption: 'USER_ENTERED',
               data: [
                 { range: `${SHEET_NAME}!H${existing.rowIndex}`, values: [[newAmount]] },
+                { range: `${SHEET_NAME}!J${existing.rowIndex}`, values: [[calcAiDiferenca(newAmount, existing.valFinal)]] },
                 { range: `${SHEET_NAME}!L${existing.rowIndex}`, values: [[newObs]] },
                 { range: `${SHEET_NAME}!R${existing.rowIndex}`, values: [[nowBr]] },
               ],
@@ -1447,7 +1513,14 @@ function buildHomeInsightsContext() {
 
   const pendentesAtual = currentItems
     .filter((t) => t.type === 'Despesa' && !(typeof isSettledStatus === 'function' && isSettledStatus(t.status)))
-    .map((t) => ({ desc: t.desc, category: t.category, valorRestante: Number((t.amount || 0).toFixed(2)), vencimento: t.date }))
+    .map((t) => ({
+      desc: t.desc,
+      category: t.category,
+      valorOriginal: Number((t.valOrig || 0).toFixed(2)),
+      valorRestante: Number((t.amount || 0).toFixed(2)),
+      valorEmAberto: (t.valOrig || 0) === 0,
+      vencimento: t.date,
+    }))
     .slice(0, 10);
 
   const despesasDetalhadasAtual = currentItems
@@ -1470,9 +1543,10 @@ function buildHomeInsightsContext() {
         desc: t.desc,
         category: t.category,
         dataVencimento: t.dataPagamento || t.date,
-        valorPrevisto: Number((t.valOrig || t.amount || 0).toFixed(2)),
+        valorPrevisto: Number((t.valOrig || 0).toFixed(2)),
         valorPago: Number((t.realizedAmount ?? 0).toFixed(2)),
         valorRestante: Number((t.amount || 0).toFixed(2)),
+        valorEmAberto: (t.valOrig || 0) === 0 && !(typeof isSettledStatus === 'function' && isSettledStatus(t.status)),
         status: t.status || 'Pendente',
         gastoFixo: Boolean(t.gastoFixo),
         recorrente: Boolean(t.recorrente),
@@ -1730,7 +1804,7 @@ Analise os dados financeiros do usuário em JSON:
 OBJETIVO DA ANÁLISE:
 1. Avalie a previsão de entradas x saídas de "previsaoPeriodoAtual" (considerando o que já entrou/saiu e o que falta entrar/vencer) frente à média histórica de 12 meses (fixos vs pontuais).
 2. Diga claramente se há **risco de quebrar/déficit** no período (ou descasamento de datas antes da próxima entrada prevista em "padroesEntradas") OU se há **folga para reserva de emergência / investimentos**, sugerindo um valor realista em R$ que pode ser guardado sem comprometer as contas pendentes.
-3. Quando uma entrada pendente em "entradasAtuais" estiver com valor 0, use "padroesEntradas" para estimar valor e dia real de recebimento.
+3. Quando uma entrada pendente em "entradasAtuais" estiver com valor 0, use "padroesEntradas" para estimar valor e dia real de recebimento. Quando uma despesa em "pendentesAtual" ou "despesasDetalhadasAtual" estiver com "valorEmAberto": true (valorPrevisto 0), use "padroesSaidas" para estimar o gasto e lembre o usuário de atualizar quando a conta/boleto chegar.
 4. Considere "diaFechamento" e "dataVencimento" das faturas e cite compras/parcelas específicas de "extratoCartao" quando relevantes.
 
 REGRAS DE RESPOSTA (JSON ESTRITO):

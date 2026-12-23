@@ -351,6 +351,12 @@ function isCreditCardCategory(category) {
   return /cart(ao|oes)/.test(norm);
 }
 
+function computeDiferenca(valOrig, valFinal) {
+  const orig = Number(valOrig) || 0;
+  const fin = Number(valFinal) || 0;
+  return Number((orig - fin).toFixed(2));
+}
+
 function getMesReferenciaFromAnoMes(anoMes) {
   const m = parseInt(String(anoMes || '').split('-')[1], 10);
   return m >= 1 && m <= 12 ? PT_MONTH_NAMES[m - 1] : '';
@@ -378,6 +384,38 @@ function parseAnoMesFromSheet(mesRef, ano, vencimentoBr) {
   const match = fallbackDate.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
   if (match) return `${match[3]}-${match[2]}`;
   return '';
+}
+
+function advanceBrDateWithPeriodOffset(origBrDate, origAnoMes, targetAnoMes) {
+  const [tYearStr, tMonthStr] = String(targetAnoMes || '').split('-');
+  const tYear = parseInt(tYearStr, 10);
+  const tMonth = parseInt(tMonthStr, 10);
+  const fallback = () => {
+    const maxDay = new Date(tYear, tMonth, 0).getDate();
+    const origDay = parseInt(String(origBrDate || '').split('/')[0], 10) || 1;
+    const day = Math.min(Math.max(origDay, 1), maxDay);
+    return `${String(day).padStart(2, '0')}/${String(tMonth).padStart(2, '0')}/${tYear}`;
+  };
+
+  const dateMatch = String(origBrDate || '').trim().match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  const origMatch = String(origAnoMes || '').trim().match(/^(\d{4})-(\d{2})$/);
+  if (!dateMatch || !origMatch || !tYear || !tMonth) return fallback();
+
+  const origDay = parseInt(dateMatch[1], 10);
+  const origDateMonth = parseInt(dateMatch[2], 10);
+  const origDateYear = parseInt(dateMatch[3], 10);
+  const origPeriodYear = parseInt(origMatch[1], 10);
+  const origPeriodMonth = parseInt(origMatch[2], 10);
+  const deltaMonths = (tYear - origPeriodYear) * 12 + (tMonth - origPeriodMonth);
+
+  if (deltaMonths <= 0) return fallback();
+
+  const totalMonths = origDateYear * 12 + (origDateMonth - 1) + deltaMonths;
+  const nextYear = Math.floor(totalMonths / 12);
+  const nextMonth = (totalMonths % 12) + 1;
+  const maxDay = new Date(nextYear, nextMonth, 0).getDate();
+  const nextDay = Math.min(Math.max(origDay, 1), maxDay);
+  return `${String(nextDay).padStart(2, '0')}/${String(nextMonth).padStart(2, '0')}/${nextYear}`;
 }
 
 function getTxAnoMes(t) {
@@ -473,7 +511,6 @@ async function replicateRecurringTransactions(allTransactions) {
   const year = now.getFullYear();
   const month = String(now.getMonth() + 1).padStart(2, '0');
   const targetAnoMes = `${year}-${month}`;
-  const maxDayInMonth = new Date(year, now.getMonth() + 1, 0).getDate();
   const nowBr = formatNowBr();
   const loggedEmail = localStorage.getItem(STORAGE_EMAIL_KEY) || '';
 
@@ -504,9 +541,7 @@ async function replicateRecurringTransactions(allTransactions) {
 
     sourceRowIndices.push(tx.rowIndex);
 
-    const origDay = parseInt((tx.date || '').split('/')[0], 10) || 1;
-    const targetDay = Math.min(origDay, maxDayInMonth);
-    const brDate = `${String(targetDay).padStart(2, '0')}/${month}/${year}`;
+    const brDate = advanceBrDateWithPeriodOffset(tx.date, tx.anoMes, targetAnoMes);
     const mesReferencia = getMesReferenciaFromAnoMes(targetAnoMes);
     const anoRef = getAnoFromAnoMes(targetAnoMes);
 
@@ -527,7 +562,7 @@ async function replicateRecurringTransactions(allTransactions) {
       tx.desc,
       valorOriginal,
       valorFinal,
-      null,
+      computeDiferenca(valorOriginal, valorFinal),
       status,
       tx.obs || '',
       tx.gastoFixo ? 'TRUE' : 'FALSE',
@@ -805,9 +840,11 @@ function computeParentValOrigFromExtract(tx, previousItems, nextItems) {
 
 async function updateParentValOrig(parentTx, newValOrig) {
   const rounded = Math.max(0, Number(Number(newValOrig || 0).toFixed(2)));
+  const diferenca = computeDiferenca(rounded, parentTx.valFinal);
   const nowBr = formatNowBr();
   const data = [
     { range: `${SHEET_NAME}!H${parentTx.rowIndex}`, values: [[rounded]] },
+    { range: `${SHEET_NAME}!J${parentTx.rowIndex}`, values: [[diferenca]] },
     { range: `${SHEET_NAME}!R${parentTx.rowIndex}`, values: [[nowBr]] },
   ];
   if (parentTx.type === 'Despesa' && parentTx.valFinal > 0) {
@@ -1340,7 +1377,7 @@ async function saveTransaction(e) {
     txDesc.value.trim(),
     valOrig,
     valFinal,
-    null,
+    computeDiferenca(valOrig, valFinal),
     status,
     finalObs,
     gastoFixo,
@@ -1516,8 +1553,10 @@ paymentForm.addEventListener('submit', async (e) => {
     }
   }
 
+  const diferenca = computeDiferenca(tx.valOrig, valorFinal);
   batchData.push(
     { range: `${SHEET_NAME}!I${tx.rowIndex}`, values: [[valorFinal]] },
+    { range: `${SHEET_NAME}!J${tx.rowIndex}`, values: [[diferenca]] },
     { range: `${SHEET_NAME}!K${tx.rowIndex}`, values: [[status]] },
     { range: `${SHEET_NAME}!N${tx.rowIndex}`, values: [[paymentDateBr]] },
     { range: `${SHEET_NAME}!R${tx.rowIndex}`, values: [[formatNowBr()]] }
@@ -1553,6 +1592,7 @@ async function revertPayment(tx) {
           valueInputOption: 'USER_ENTERED',
           data: [
             { range: `${SHEET_NAME}!I${tx.rowIndex}`, values: [['']] },
+            { range: `${SHEET_NAME}!J${tx.rowIndex}`, values: [[computeDiferenca(tx.valOrig, 0)]] },
             { range: `${SHEET_NAME}!K${tx.rowIndex}`, values: [['Pendente']] },
             { range: `${SHEET_NAME}!N${tx.rowIndex}`, values: [['']] },
             { range: `${SHEET_NAME}!R${tx.rowIndex}`, values: [[formatNowBr()]] },
@@ -2775,7 +2815,7 @@ function parseInstallmentInfo(desc) {
 }
 
 async function createNextCardInvoice(sourceTx, targetAnoMes) {
-  const brDate = shiftBrDateByOneMonth(sourceTx.date, targetAnoMes);
+  const brDate = advanceBrDateWithPeriodOffset(sourceTx.date, sourceTx.anoMes, targetAnoMes);
   const mesReferencia = getMesReferenciaFromAnoMes(targetAnoMes);
   const anoRef = getAnoFromAnoMes(targetAnoMes);
   const uuid = crypto.randomUUID ? crypto.randomUUID() : `inv-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
@@ -2827,7 +2867,7 @@ async function createNextCardInvoice(sourceTx, targetAnoMes) {
     sourceTx.desc,
     0,
     '',
-    null,
+    0,
     'Pendente',
     '',
     'FALSE',
