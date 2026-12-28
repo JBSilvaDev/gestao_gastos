@@ -25,10 +25,12 @@ const AI_MODELS = [
 const AI_CHAT_STORAGE_PREFIX = 'gg_ai_chat_v1';
 const AI_MAX_STORED_DISPLAY_MSGS = 100;
 const AI_CONTEXT_HISTORY_LIMIT = 5;
+const AI_CHAT_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 dias corridos
 
 let aiChatHistory = [];
 let aiDisplayMessages = [];
 let aiIsProcessing = false;
+let activeAiAudioPlayer = null;
 
 function getAiChatStorageKey() {
   const email = (localStorage.getItem(typeof STORAGE_EMAIL_KEY !== 'undefined' ? STORAGE_EMAIL_KEY : 'gg_user_email') || '')
@@ -37,19 +39,77 @@ function getAiChatStorageKey() {
   return email && email !== 'conectado' ? `${AI_CHAT_STORAGE_PREFIX}_${email}` : AI_CHAT_STORAGE_PREFIX;
 }
 
+function pruneExpiredAiChat(now = Date.now()) {
+  const cutoff = now - AI_CHAT_TTL_MS;
+  let changed = false;
+
+  const normalizeAndFilter = (list) => {
+    if (!Array.isArray(list)) return [];
+    const next = [];
+    for (const item of list) {
+      if (!item || typeof item !== 'object') {
+        changed = true;
+        continue;
+      }
+      if (typeof item.createdAt !== 'number' || !Number.isFinite(item.createdAt)) {
+        item.createdAt = now;
+        changed = true;
+      }
+      if (item.createdAt >= cutoff) {
+        next.push(item);
+      } else {
+        changed = true;
+      }
+    }
+    return next;
+  };
+
+  aiChatHistory = normalizeAndFilter(aiChatHistory);
+  aiDisplayMessages = normalizeAndFilter(aiDisplayMessages);
+  return changed;
+}
+
 function saveAiChatToStorage() {
+  pruneExpiredAiChat();
+  const key = getAiChatStorageKey();
+  const history = aiChatHistory.slice(-AI_CONTEXT_HISTORY_LIMIT);
+  const messages = aiDisplayMessages.slice(-AI_MAX_STORED_DISPLAY_MSGS).map((m) => ({ ...m }));
+
   try {
-    const payload = {
-      history: aiChatHistory.slice(-AI_CONTEXT_HISTORY_LIMIT),
-      messages: aiDisplayMessages.slice(-AI_MAX_STORED_DISPLAY_MSGS),
-    };
-    localStorage.setItem(getAiChatStorageKey(), JSON.stringify(payload));
+    if (history.length === 0 && messages.length === 0) {
+      localStorage.removeItem(key);
+      return;
+    }
+    localStorage.setItem(key, JSON.stringify({ history, messages }));
   } catch (err) {
+    // Se exceder a cota do localStorage (ex: muitos áudios), remove áudios mais antigos primeiro
+    try {
+      for (let i = 0; i < messages.length; i++) {
+        if (messages[i].audio) {
+          delete messages[i].audio;
+          try {
+            localStorage.setItem(key, JSON.stringify({ history, messages }));
+            return;
+          } catch (_) {}
+        }
+      }
+      while (messages.length > 1) {
+        messages.shift();
+        try {
+          localStorage.setItem(key, JSON.stringify({ history, messages }));
+          return;
+        } catch (_) {}
+      }
+    } catch (_) {}
     console.warn('[AI] Não foi possível salvar histórico no localStorage:', err);
   }
 }
 
 function clearAiChatStorage() {
+  if (activeAiAudioPlayer) {
+    try { activeAiAudioPlayer.pause(); } catch (_) {}
+    activeAiAudioPlayer = null;
+  }
   aiChatHistory = [];
   aiDisplayMessages = [];
   try {
@@ -70,11 +130,16 @@ function loadAiChatFromStorage() {
     aiChatHistory = Array.isArray(parsed?.history) ? parsed.history.slice(-AI_CONTEXT_HISTORY_LIMIT) : [];
     aiDisplayMessages = Array.isArray(parsed?.messages) ? parsed.messages.slice(-AI_MAX_STORED_DISPLAY_MSGS) : [];
 
+    const prunedOrMigrated = pruneExpiredAiChat();
+    if (prunedOrMigrated) {
+      saveAiChatToStorage();
+    }
+
     const container = document.getElementById('ai-messages');
     if (container && aiDisplayMessages.length > 0) {
       container.innerHTML = '';
       aiDisplayMessages.forEach((msg) => {
-        appendAiMessage(msg.text, msg.type || 'bot', false, msg.timestamp || '');
+        appendAiMessage(msg.text, msg.type || 'bot', false, msg.timestamp || '', msg.audio || null);
       });
       return true;
     }
@@ -1023,26 +1088,246 @@ function renderAiMarkdown(rawText) {
   return out.join('');
 }
 
-function setAiMessageContent(el, text, type = 'bot', timestamp = '') {
+const AI_AUDIO_PLAY_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M8 5.14v14l11-7-11-7z"/></svg>';
+const AI_AUDIO_PAUSE_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>';
+
+function formatAudioDuration(seconds) {
+  const safe = Number.isFinite(seconds) && seconds > 0 ? Math.floor(seconds) : 0;
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
+
+function buildAudioWaveformPeaks(seedStr, barCount = 28) {
+  const peaks = [];
+  const len = seedStr ? seedStr.length : 0;
+  let hash = 2166136261;
+  for (let i = 0; i < Math.min(len, 240); i++) {
+    hash ^= seedStr.charCodeAt((i * 17) % len);
+    hash = Math.imul(hash, 16777619);
+  }
+  for (let i = 0; i < barCount; i++) {
+    hash ^= i + 1;
+    hash = Math.imul(hash, 16777619);
+    const norm = ((hash >>> 0) % 100) / 100;
+    const envelope = Math.sin(((i + 0.5) / barCount) * Math.PI);
+    const height = 0.25 + (0.45 * norm + 0.3 * envelope);
+    peaks.push(Math.min(1, Math.max(0.22, Number(height.toFixed(2)))));
+  }
+  return peaks;
+}
+
+function createWhatsAppAudioPlayer(audioPayload) {
+  const wrapper = document.createElement('div');
+  wrapper.className = 'ai-audio-player';
+
+  const playBtn = document.createElement('button');
+  playBtn.type = 'button';
+  playBtn.className = 'ai-audio-play-btn';
+  playBtn.setAttribute('aria-label', 'Reproduzir áudio');
+  playBtn.innerHTML = AI_AUDIO_PLAY_ICON;
+
+  const trackCol = document.createElement('div');
+  trackCol.className = 'ai-audio-track-col';
+
+  const waveform = document.createElement('div');
+  waveform.className = 'ai-audio-waveform';
+  waveform.setAttribute('role', 'slider');
+  waveform.setAttribute('aria-label', 'Progresso do áudio');
+  waveform.setAttribute('aria-valuemin', '0');
+  waveform.setAttribute('aria-valuemax', '100');
+  waveform.setAttribute('aria-valuenow', '0');
+
+  const peaks = buildAudioWaveformPeaks(audioPayload.dataUrl, 28);
+  const bars = peaks.map((p) => {
+    const bar = document.createElement('span');
+    bar.className = 'ai-audio-bar';
+    bar.style.height = `${Math.round(p * 100)}%`;
+    waveform.appendChild(bar);
+    return bar;
+  });
+
+  const scrubber = document.createElement('span');
+  scrubber.className = 'ai-audio-scrubber';
+  scrubber.style.left = '0%';
+  waveform.appendChild(scrubber);
+
+  const meta = document.createElement('div');
+  meta.className = 'ai-audio-meta';
+
+  const durationEl = document.createElement('span');
+  durationEl.className = 'ai-audio-duration';
+  let knownDuration = Number(audioPayload.durationSec) > 0 ? Number(audioPayload.durationSec) : 0;
+  durationEl.textContent = formatAudioDuration(knownDuration);
+
+  const speedBtn = document.createElement('button');
+  speedBtn.type = 'button';
+  speedBtn.className = 'ai-audio-speed-btn';
+  speedBtn.textContent = '1x';
+  speedBtn.title = 'Velocidade de reprodução';
+
+  meta.appendChild(durationEl);
+  meta.appendChild(speedBtn);
+  trackCol.appendChild(waveform);
+  trackCol.appendChild(meta);
+  wrapper.appendChild(playBtn);
+  wrapper.appendChild(trackCol);
+
+  const audio = new Audio(audioPayload.dataUrl);
+  audio.preload = 'metadata';
+
+  const rates = [1, 1.5, 2];
+  let rateIdx = 0;
+
+  const updateProgressUi = (ratio, currentSec) => {
+    const clamped = Math.min(1, Math.max(0, ratio || 0));
+    const activeCount = Math.round(clamped * bars.length);
+    bars.forEach((b, idx) => {
+      b.classList.toggle('played', idx < activeCount);
+    });
+    scrubber.style.left = `${(clamped * 100).toFixed(1)}%`;
+    waveform.setAttribute('aria-valuenow', String(Math.round(clamped * 100)));
+    if (currentSec !== null) {
+      durationEl.textContent = formatAudioDuration(currentSec);
+    }
+  };
+
+  const getEffectiveDuration = () => {
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      knownDuration = audio.duration;
+      return audio.duration;
+    }
+    return knownDuration;
+  };
+
+  audio.addEventListener('loadedmetadata', () => {
+    if (Number.isFinite(audio.duration) && audio.duration > 0) {
+      knownDuration = audio.duration;
+      if (audio.paused && audio.currentTime === 0) {
+        durationEl.textContent = formatAudioDuration(knownDuration);
+      }
+    }
+  });
+
+  audio.addEventListener('timeupdate', () => {
+    const total = getEffectiveDuration();
+    const ratio = total > 0 ? audio.currentTime / total : 0;
+    updateProgressUi(ratio, audio.currentTime);
+  });
+
+  audio.addEventListener('play', () => {
+    if (activeAiAudioPlayer && activeAiAudioPlayer !== audio) {
+      activeAiAudioPlayer.pause();
+    }
+    activeAiAudioPlayer = audio;
+    wrapper.classList.add('playing');
+    playBtn.innerHTML = AI_AUDIO_PAUSE_ICON;
+    playBtn.setAttribute('aria-label', 'Pausar áudio');
+  });
+
+  audio.addEventListener('pause', () => {
+    wrapper.classList.remove('playing');
+    playBtn.innerHTML = AI_AUDIO_PLAY_ICON;
+    playBtn.setAttribute('aria-label', 'Reproduzir áudio');
+    if (activeAiAudioPlayer === audio) {
+      activeAiAudioPlayer = null;
+    }
+  });
+
+  audio.addEventListener('ended', () => {
+    wrapper.classList.remove('playing');
+    playBtn.innerHTML = AI_AUDIO_PLAY_ICON;
+    playBtn.setAttribute('aria-label', 'Reproduzir áudio');
+    updateProgressUi(0, knownDuration);
+    if (activeAiAudioPlayer === audio) {
+      activeAiAudioPlayer = null;
+    }
+  });
+
+  audio.addEventListener('error', () => {
+    wrapper.classList.remove('playing');
+    playBtn.innerHTML = AI_AUDIO_PLAY_ICON;
+    durationEl.textContent = 'Erro';
+  });
+
+  playBtn.addEventListener('click', () => {
+    if (audio.paused) {
+      audio.play().catch((err) => {
+        console.warn('[AI] Falha ao reproduzir áudio:', err);
+      });
+    } else {
+      audio.pause();
+    }
+  });
+
+  speedBtn.addEventListener('click', () => {
+    rateIdx = (rateIdx + 1) % rates.length;
+    const rate = rates[rateIdx];
+    audio.playbackRate = rate;
+    speedBtn.textContent = `${rate}x`;
+  });
+
+  let isSeeking = false;
+  const seekAtClientX = (clientX) => {
+    const rect = waveform.getBoundingClientRect();
+    if (!rect.width) return;
+    const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / rect.width));
+    const total = getEffectiveDuration();
+    if (total > 0) {
+      audio.currentTime = ratio * total;
+      updateProgressUi(ratio, audio.currentTime);
+    }
+  };
+
+  waveform.addEventListener('pointerdown', (e) => {
+    isSeeking = true;
+    waveform.setPointerCapture?.(e.pointerId);
+    seekAtClientX(e.clientX);
+  });
+  waveform.addEventListener('pointermove', (e) => {
+    if (isSeeking) seekAtClientX(e.clientX);
+  });
+  waveform.addEventListener('pointerup', () => {
+    isSeeking = false;
+  });
+  waveform.addEventListener('pointercancel', () => {
+    isSeeking = false;
+  });
+
+  return wrapper;
+}
+
+function setAiMessageContent(el, text, type = 'bot', timestamp = '', audioPayload = null) {
   if (!el) return;
+  const timeHtml = timestamp ? `<span class="ai-msg-time">${escapeAiHtml(timestamp)}</span>` : '';
+  if (audioPayload && audioPayload.dataUrl) {
+    el.classList.add('ai-msg-has-audio');
+    el.innerHTML = `<div class="ai-msg-body ai-msg-audio-slot"></div>${timeHtml}`;
+    const slot = el.querySelector('.ai-msg-audio-slot');
+    if (slot) slot.appendChild(createWhatsAppAudioPlayer(audioPayload));
+    return;
+  }
   const bodyHtml = type === 'bot'
     ? `<div class="ai-msg-body">${renderAiMarkdown(text)}</div>`
     : `<div class="ai-msg-body">${escapeAiHtml(text)}</div>`;
-  const timeHtml = timestamp ? `<span class="ai-msg-time">${escapeAiHtml(timestamp)}</span>` : '';
   el.innerHTML = `${bodyHtml}${timeHtml}`;
 }
 
-function appendAiMessage(text, type = 'bot', persist = true, customTimestamp = null) {
+function appendAiMessage(text, type = 'bot', persist = true, customTimestamp = null, audioPayload = null) {
   const container = document.getElementById('ai-messages');
   if (!container) return null;
   const timestamp = customTimestamp !== null ? customTimestamp : (persist ? formatAiMsgTimestamp() : '');
   const div = document.createElement('div');
   div.className = `ai-msg ai-msg-${type}`;
-  setAiMessageContent(div, text, type, timestamp);
+  setAiMessageContent(div, text, type, timestamp, audioPayload);
   container.appendChild(div);
   container.scrollTop = container.scrollHeight;
   if (persist) {
-    aiDisplayMessages.push({ text, type, timestamp });
+    const entry = { text, type, timestamp, createdAt: Date.now() };
+    if (audioPayload && audioPayload.dataUrl) {
+      entry.audio = audioPayload;
+    }
+    aiDisplayMessages.push(entry);
     saveAiChatToStorage();
   }
   return div;
@@ -1086,7 +1371,13 @@ async function notifyActionFinished(actionText) {
 }
 async function processAiRequest(displayText, promptText, audioData = null) {
     if (aiIsProcessing) return;
-    appendAiMessage(displayText, 'user');
+    const audioPayload = audioData
+      ? {
+          dataUrl: audioData.dataUrl || `data:${audioData.mimeType};base64,${audioData.base64}`,
+          durationSec: Number(audioData.durationSec) > 0 ? Number(audioData.durationSec) : 0,
+        }
+      : null;
+    appendAiMessage(displayText, 'user', true, null, audioPayload);
 
     aiIsProcessing = true;
     if (sendBtn) sendBtn.disabled = true;
@@ -1116,10 +1407,11 @@ async function processAiRequest(displayText, promptText, audioData = null) {
       const userHistoryText = audioData
         ? (parsed.transcript ? `[Áudio]: ${parsed.transcript}` : `[Áudio respondido]: ${replyText}`)
         : displayText;
-      aiChatHistory.push({ role: 'user', text: userHistoryText });
-      aiChatHistory.push({ role: 'model', text: replyText });
+      const nowMs = Date.now();
+      aiChatHistory.push({ role: 'user', text: userHistoryText, createdAt: nowMs });
+      aiChatHistory.push({ role: 'model', text: replyText, createdAt: nowMs });
       aiChatHistory = aiChatHistory.slice(-AI_CONTEXT_HISTORY_LIMIT);
-      aiDisplayMessages.push({ text: replyText, type: 'bot', timestamp: replyTimestamp });
+      aiDisplayMessages.push({ text: replyText, type: 'bot', timestamp: replyTimestamp, createdAt: nowMs });
       saveAiChatToStorage();
 
       if (Array.isArray(parsed.actions) && parsed.actions.length > 0) {
@@ -1190,10 +1482,12 @@ async function processAiRequest(displayText, promptText, audioData = null) {
           const durationMs = Date.now() - recordingStartTime;
           if (audioChunks.length === 0 || durationMs < 400) return;
           const blob = new Blob(audioChunks, { type: activeMimeType });
+          const durationSec = Number((durationMs / 1000).toFixed(1));
           const reader = new FileReader();
           reader.onloadend = () => {
-            const base64 = String(reader.result).split(',')[1];
-            processAiRequest('🎤 Áudio enviado', '', { mimeType: activeMimeType, base64 });
+            const dataUrl = String(reader.result);
+            const base64 = dataUrl.split(',')[1];
+            processAiRequest('🎤 Áudio enviado', '', { mimeType: activeMimeType, base64, dataUrl, durationSec });
           };
           reader.readAsDataURL(blob);
         };

@@ -1929,6 +1929,115 @@ textarea:focus-visible {
   50% { transform: scale(1.06); }
 }
 
+.ai-msg-has-audio {
+  min-width: 230px;
+}
+
+.ai-audio-player {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 0;
+}
+
+.ai-audio-play-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s, transform 0.12s;
+}
+
+.ai-audio-play-btn:hover {
+  background: rgba(255, 255, 255, 0.32);
+}
+
+.ai-audio-play-btn:active {
+  transform: scale(0.94);
+}
+
+.ai-audio-track-col {
+  flex: 1;
+  min-width: 145px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ai-audio-waveform {
+  position: relative;
+  height: 24px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.ai-audio-bar {
+  flex: 1;
+  min-width: 2px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.38);
+  transition: background 0.1s;
+}
+
+.ai-audio-bar.played {
+  background: #ffffff;
+}
+
+.ai-audio-scrubber {
+  position: absolute;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.ai-audio-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ai-audio-duration {
+  font-size: 0.72rem;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.88);
+  font-variant-numeric: tabular-nums;
+}
+
+.ai-audio-speed-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 2px 7px;
+  background: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  font-size: 0.68rem;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.ai-audio-speed-btn:hover {
+  background: rgba(255, 255, 255, 0.32);
+}
+
 .nav-fab {
   position: fixed;
   right: 20px;
