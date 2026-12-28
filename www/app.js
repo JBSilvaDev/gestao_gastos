@@ -2084,7 +2084,7 @@ function renderViewExtract(tx) {
           }
 
           await loadTransactions(true);
-          const updatedTx = transactions.find((t) => t.uuid === tx.uuid || t.rowIndex === tx.rowIndex);
+          const updatedTx = findUpdatedTransaction(tx);
           if (updatedTx) viewTransaction(updatedTx);
           setStatus('');
         } catch (err) {
@@ -2098,6 +2098,34 @@ function renderViewExtract(tx) {
 
   listEl.innerHTML = '';
   listEl.appendChild(ul);
+}
+
+function findUpdatedTransaction(tx) {
+  if (!tx) return null;
+  return transactions.find((t) => t.rowIndex === tx.rowIndex)
+    || (tx.uuid ? transactions.find((t) => t.uuid === tx.uuid) : null);
+}
+
+async function ensureTransactionUuid(tx) {
+  if (!tx) return '';
+  if (tx.uuid) return tx.uuid;
+  const newUuid = crypto.randomUUID ? crypto.randomUUID() : String(Date.now());
+  tx.uuid = newUuid;
+  if (tx.rowIndex) {
+    await sheetsFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          valueInputOption: 'USER_ENTERED',
+          data: [
+            { range: `${SHEET_NAME}!A${tx.rowIndex}`, values: [[newUuid]] },
+          ],
+        }),
+      }
+    );
+  }
+  return newUuid;
 }
 
 async function updateTransactionObs(tx, nextObsItems) {
@@ -2121,7 +2149,7 @@ async function updateTransactionObs(tx, nextObsItems) {
       }
     );
     await loadTransactions(true);
-    const updatedTx = transactions.find((t) => t.uuid === tx.uuid || t.rowIndex === tx.rowIndex);
+    const updatedTx = findUpdatedTransaction(tx);
     viewTransaction(updatedTx || { ...tx, obs: nextObs });
     setStatus('');
   } catch (err) {
@@ -2378,7 +2406,10 @@ if (viewExtractAddBtn && viewExtractForm) {
     document.getElementById('view-extract-edit-row').value = '';
     const typeSelect = document.getElementById('view-extract-type');
     if (typeSelect) typeSelect.value = 'Saida';
-    document.getElementById('view-extract-date').value = getLocalIsoDate();
+    const defaultDate = activeViewTx?.anoMes && activeViewTx.anoMes !== getCurrentAnoMes()
+      ? (toInputDate(activeViewTx.date) || getLocalIsoDate())
+      : getLocalIsoDate();
+    document.getElementById('view-extract-date').value = defaultDate;
     document.getElementById('view-extract-amount').value = '';
     document.getElementById('view-extract-desc').value = '';
     if (viewExtractRecurring) viewExtractRecurring.checked = false;
@@ -2578,6 +2609,7 @@ if (viewExtractForm) {
           await updateParentValOrig(tx, newValOrig);
         }
       } else if (totalInstallments > 1) {
+        await ensureTransactionUuid(tx);
         await createInstallmentCardExtractItems(tx, {
           brDate,
           desc,
@@ -2586,18 +2618,8 @@ if (viewExtractForm) {
           fechamento,
         });
       } else {
-        const itemAnoMes = brDateToAnoMes(brDate, tx.anoMes);
-        const purchaseDay = parseInt(String(brDate || '').split('/')[0], 10) || 1;
-        const shiftedForClosing = signedAmount > 0 && fechamento > 0 && purchaseDay >= fechamento;
-        const targetAnoMes = shiftedForClosing ? getNextAnoMes(itemAnoMes) : itemAnoMes;
-
-        let targetInvoice = targetAnoMes === tx.anoMes
-          ? tx
-          : findCardInvoiceForMonth(transactions, tx, targetAnoMes);
-        if (!targetInvoice) {
-          targetInvoice = await createNextCardInvoice(tx, targetAnoMes);
-          transactions.push(targetInvoice);
-        }
+        const targetInvoice = tx;
+        await ensureTransactionUuid(targetInvoice);
 
         const prevTargetItems = (targetInvoice.uuid && cardItemsByParentUuid[targetInvoice.uuid]) || [];
         const seriesUuid = isRecurring && crypto.randomUUID
@@ -2628,7 +2650,7 @@ if (viewExtractForm) {
         }
       }
       await loadTransactions(true);
-      const updatedTx = transactions.find((t) => t.uuid === tx.uuid || t.rowIndex === tx.rowIndex);
+      const updatedTx = findUpdatedTransaction(tx);
       if (updatedTx) viewTransaction(updatedTx);
       setStatus('');
     } catch (err) {
