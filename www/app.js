@@ -1241,14 +1241,34 @@ function renderList() {
         <div class="tx-actions">
           ${
             isSettled(tx)
-              ? `<button type="button" class="btn-ghost btn-sm" data-action="revert">Reverter</button>`
-              : `<button type="button" class="btn-ghost btn-sm" data-action="pay">${tx.type === 'Receita' ? 'Registrar' : 'Pagar'}</button>`
+              ? `<button type="button" class="view-obs-icon-btn" data-action="revert" title="Reverter quitação" aria-label="Reverter quitação">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>
+                    <path d="M3 3v5h5"></path>
+                  </svg>
+                </button>`
+              : `<button type="button" class="view-obs-icon-btn is-pay" data-action="pay" title="${tx.type === 'Receita' ? 'Registrar recebimento' : 'Informar pagamento'}" aria-label="${tx.type === 'Receita' ? 'Registrar recebimento' : 'Informar pagamento'}">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M20 6 9 17l-5-5"></path>
+                  </svg>
+                </button>`
           }
-          <button type="button" class="btn-ghost btn-sm" data-action="edit">Editar</button>
+          <button type="button" class="view-obs-icon-btn" data-action="edit" title="Editar lançamento" aria-label="Editar lançamento">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9"></path>
+              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+            </svg>
+          </button>
           ${
             isSettled(tx)
               ? ''
-              : `<button type="button" class="btn-ghost btn-sm" data-action="delete">Excluir</button>`
+              : `<button type="button" class="view-obs-icon-btn is-delete" data-action="delete" title="Excluir lançamento" aria-label="Excluir lançamento">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M3 6h18"></path>
+                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
+                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
+                  </svg>
+                </button>`
           }
         </div>
       </div>
@@ -1768,8 +1788,19 @@ function renderViewExtract(tx) {
         <span class="view-extract-val${isEntry ? ' is-entry' : ''}">${isEntry ? '+ ' : ''}${escapeHtml(formatBRL(Math.abs(item.amount)))}</span>
         ${canEdit ? `
           <div class="view-extract-actions">
-            <button type="button" class="btn-ghost btn-sm" data-extract-action="edit">Editar</button>
-            <button type="button" class="btn-ghost btn-sm" data-extract-action="delete">Excluir</button>
+            <button type="button" class="view-obs-icon-btn" data-extract-action="edit" title="Editar lançamento" aria-label="Editar lançamento">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 20h9"></path>
+                <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+              </svg>
+            </button>
+            <button type="button" class="view-obs-icon-btn is-delete" data-extract-action="delete" title="Excluir lançamento" aria-label="Excluir lançamento">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M3 6h18"></path>
+                <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
+                <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
+              </svg>
+            </button>
           </div>
         ` : ''}
       </div>

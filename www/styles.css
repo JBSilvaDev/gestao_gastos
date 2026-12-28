@@ -1533,6 +1533,11 @@ textarea:focus-visible {
   background: rgba(239, 68, 68, 0.14);
 }
 
+.view-obs-icon-btn.is-pay:hover {
+  color: var(--income, #22c55e);
+  background: rgba(34, 197, 94, 0.14);
+}
+
 .view-obs-edit-wrap {
   flex: 1;
   min-width: 0;
