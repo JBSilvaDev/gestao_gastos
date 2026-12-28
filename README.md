@@ -43,6 +43,7 @@
 ### 🤖 Assistente de IA Financeiro (Gemini)
 - **Acesso Personalizado:** A aba da IA é habilitada dinamicamente apenas para usuários com chave de API cadastrada na aba `API_Keys` da planilha.
 - **Gravação por Long-Press e Player de Áudio:** Pressione e segure o ícone do microfone para gravar áudio em tempo real e solte para enviar comandos de voz diretamente para a IA multimodal. Os áudios enviados ficam disponíveis no próprio chat com um player completo (play/pause, barra de ondas interativa, duração e controle de velocidade 1x/1.5x/2x).
+- **Botão Enviar / Parar Inteligente:** O botão de envio fica cinza e bloqueado quando o campo está vazio, fica azul ao digitar uma mensagem e se transforma em um botão **Parar** durante o processamento para permitir interromper a resposta da IA a qualquer momento.
 - **Notificações de Conclusão:** Receba notificações no dispositivo quando a IA finalizar o processamento de ações em segundo plano.
 - **Modo Tela Ativa (Wake Lock):** A tela do dispositivo permanece ativa automaticamente durante o processamento da IA para evitar interrupções.
 - **Inserção e Alteração Inteligente:** Solicite a inserção de novos lançamentos (com suporte a recorrência, parcelamento, dia de fechamento e cálculo real da fatura), soma automática em faturas de cartão de crédito em aberto (inclusive colando extratos com várias linhas), registro de **pagamentos antecipados, abatimentos ou estornos** no cartão, alteração de dados ou desativação de itens através de linguagem natural.

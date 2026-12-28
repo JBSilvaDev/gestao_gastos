@@ -16,10 +16,10 @@ const AI_KEYS_SHEET = 'API_Keys';
 
 const AI_MODELS = [
   { id: 'gemini-helium', label: 'Gemini Helium', role: 'Velocidade e Eficiência' },
-  { id: 'gemini-4-carbon', label: 'Gemini Carbon', role: 'Categorização' },
+  { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', role: 'Raciocínio Avançado' },
   { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', role: 'Assistente Conversacional' },
   { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', role: 'Análises' },
-  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', role: 'Parsing Estruturado' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', role: 'Categorização e Parsing Estruturado' },
 ];
 
 const AI_CHAT_STORAGE_PREFIX = 'gg_ai_chat_v1';
@@ -31,6 +31,14 @@ let aiChatHistory = [];
 let aiDisplayMessages = [];
 let aiIsProcessing = false;
 let activeAiAudioPlayer = null;
+let aiActiveAbortController = null;
+
+function createAiCancelledError() {
+  const err = new Error('Processamento interrompido pelo usuário.');
+  err.name = 'AiCancelledError';
+  err.isAiCancelled = true;
+  return err;
+}
 
 function getAiChatStorageKey() {
   const email = (localStorage.getItem(typeof STORAGE_EMAIL_KEY !== 'undefined' ? STORAGE_EMAIL_KEY : 'gg_user_email') || '')
@@ -407,19 +415,30 @@ Se o usuário apenas fizer uma pergunta, pedir uma explicação, tirar dúvidas 
 Entenda valores em reais (R$), se é entrada (Receita) ou saída (Despesa), escolha a categoria mais adequada dentre as existentes (ou crie uma coerente se não houver), preencha observações quando relevante, identifique se já foi pago ou está pendente, e se é gasto fixo ou recorrente.`;
 }
 
-async function requestGeminiJson({ systemPrompt, contents, onProgress = () => {}, temperature = 0.2 }) {
+async function requestGeminiJson({ systemPrompt, contents, onProgress = () => {}, temperature = 0.2, abortSignal = null }) {
+  if (abortSignal?.aborted) throw createAiCancelledError();
   onProgress('Buscando chaves de API na aba API_Keys...');
   const apiKeys = await fetchUserApiKeys();
+  if (abortSignal?.aborted) throw createAiCancelledError();
   const errors = [];
+
+  const totalAttempts = AI_MODELS.length * apiKeys.length;
+  let attempt = 0;
 
   for (const model of AI_MODELS) {
     for (let kIdx = 0; kIdx < apiKeys.length; kIdx++) {
+      if (abortSignal?.aborted) throw createAiCancelledError();
+      attempt += 1;
       const apiKey = apiKeys[kIdx];
-      const stepMsg = `Tentando ${model.label} (chave #${kIdx + 1}/${apiKeys.length})...`;
+      const stepMsg = `${model.label} • tentativa ${attempt}/${totalAttempts}`;
       onProgress(stepMsg);
 
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 45000);
+      const onExternalAbort = () => controller.abort();
+      if (abortSignal) {
+        abortSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
 
       try {
         const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model.id)}:generateContent`;
@@ -440,6 +459,8 @@ async function requestGeminiJson({ systemPrompt, contents, onProgress = () => {}
           }),
         });
         clearTimeout(timeoutId);
+        if (abortSignal) abortSignal.removeEventListener('abort', onExternalAbort);
+        if (abortSignal?.aborted) throw createAiCancelledError();
 
         if (!response.ok) {
           const errText = await response.text().catch(() => '');
@@ -465,6 +486,10 @@ async function requestGeminiJson({ systemPrompt, contents, onProgress = () => {}
         return { parsed, modelUsed: model.label };
       } catch (err) {
         clearTimeout(timeoutId);
+        if (abortSignal) abortSignal.removeEventListener('abort', onExternalAbort);
+        if (err?.isAiCancelled || abortSignal?.aborted) {
+          throw createAiCancelledError();
+        }
         const msg = err.name === 'AbortError' ? 'Timeout (45s)' : err.message;
         const errMsg = `${model.id} (chave #${kIdx + 1}): ${msg}`;
         console.warn(`[AI] Erro: ${errMsg}`);
@@ -486,7 +511,7 @@ async function requestGeminiJson({ systemPrompt, contents, onProgress = () => {}
   throw new Error('Não foi possível obter resposta dos modelos de IA no momento. Tente novamente em alguns instantes.');
 }
 
-async function callGeminiWithFallback(userMessage, onProgress = () => {}, audioData = null) {
+async function callGeminiWithFallback(userMessage, onProgress = () => {}, audioData = null, abortSignal = null) {
   onProgress(`Montando contexto (${transactions.length} lançamentos)...`);
   const context = buildSpreadsheetContext();
   const systemPrompt = buildSystemPrompt(context);
@@ -507,7 +532,7 @@ async function callGeminiWithFallback(userMessage, onProgress = () => {}, audioD
     },
   ];
 
-  return requestGeminiJson({ systemPrompt, contents, onProgress, temperature: 0.2 });
+  return requestGeminiJson({ systemPrompt, contents, onProgress, temperature: 0.2, abortSignal });
 }
 
 function normalizeAiBrDate(dateStr) {
@@ -1297,6 +1322,25 @@ function createWhatsAppAudioPlayer(audioPayload) {
   return wrapper;
 }
 
+function setAiLoadingContent(el, statusText = '') {
+  if (!el) return;
+  let statusEl = el.querySelector('.ai-msg-status');
+  if (!el.querySelector('.ai-typing-indicator')) {
+    el.innerHTML =
+      '<div class="ai-msg-body ai-typing-indicator" aria-label="Pensando">' +
+        '<span class="ai-typing-dot"></span>' +
+        '<span class="ai-typing-dot"></span>' +
+        '<span class="ai-typing-dot"></span>' +
+      '</div>' +
+      '<span class="ai-msg-status"></span>';
+    statusEl = el.querySelector('.ai-msg-status');
+  }
+  if (statusEl) {
+    statusEl.textContent = statusText;
+    statusEl.style.display = statusText ? 'block' : 'none';
+  }
+}
+
 function setAiMessageContent(el, text, type = 'bot', timestamp = '', audioPayload = null) {
   if (!el) return;
   const timeHtml = timestamp ? `<span class="ai-msg-time">${escapeAiHtml(timestamp)}</span>` : '';
@@ -1344,6 +1388,39 @@ function initAiChat() {
 
   loadAiChatFromStorage();
 
+  const syncAiSendButtonState = () => {
+    if (!sendBtn) return;
+    if (aiIsProcessing) {
+      sendBtn.disabled = false;
+      sendBtn.type = 'button';
+      sendBtn.classList.add('is-stop');
+      sendBtn.classList.remove('is-ready');
+      sendBtn.title = 'Parar processamento';
+      sendBtn.setAttribute('aria-label', 'Parar processamento');
+      return;
+    }
+
+    const hasText = input.value.trim().length > 0;
+    sendBtn.type = 'submit';
+    sendBtn.disabled = !hasText;
+    sendBtn.classList.remove('is-stop');
+    sendBtn.classList.toggle('is-ready', hasText);
+    sendBtn.title = 'Enviar mensagem';
+    sendBtn.setAttribute('aria-label', 'Enviar mensagem');
+  };
+
+  syncAiSendButtonState();
+
+  if (sendBtn) {
+    sendBtn.addEventListener('click', (e) => {
+      if (!aiIsProcessing) return;
+      e.preventDefault();
+      if (aiActiveAbortController && !aiActiveAbortController.signal.aborted) {
+        aiActiveAbortController.abort();
+      }
+    });
+  }
+
   const micBtn = document.getElementById('ai-mic-btn');
   let mediaRecorder = null;
   let audioChunks = [];
@@ -1380,32 +1457,44 @@ async function processAiRequest(displayText, promptText, audioData = null) {
     appendAiMessage(displayText, 'user', true, null, audioPayload);
 
     aiIsProcessing = true;
-    if (sendBtn) sendBtn.disabled = true;
+    const abortController = new AbortController();
+    aiActiveAbortController = abortController;
+    syncAiSendButtonState();
     if (micBtn) micBtn.disabled = true;
-    const loadingEl = appendAiMessage('Analisando...', 'bot', false);
+    const loadingEl = appendAiMessage('', 'bot', false);
+    setAiLoadingContent(loadingEl, 'Preparando...');
     let wakeLock = null;
+    let replyRendered = false;
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (_) {}
 
     try {
       const { parsed, modelUsed } = await callGeminiWithFallback(
         promptText,
         (status) => {
-          if (loadingEl) loadingEl.textContent = "Analisando...\n[" + status + "]";
+          if (loadingEl && !abortController.signal.aborted) {
+            setAiLoadingContent(loadingEl, status);
+          }
         },
-        audioData
+        audioData,
+        abortController.signal
       );
+      if (abortController.signal.aborted) throw createAiCancelledError();
       if (badge) badge.textContent = "Modelo ativo: " + modelUsed;
 
-      const replyText = parsed.reply || 'Pronto!';
+      const normalizedParsed = Array.isArray(parsed) ? (parsed[0] || {}) : (parsed || {});
+      const replyText = normalizedParsed.reply || 'Pronto!';
       const replyTimestamp = formatAiMsgTimestamp();
-      if (loadingEl) {
+      if (loadingEl && loadingEl.isConnected) {
         setAiMessageContent(loadingEl, replyText, 'bot', replyTimestamp);
         const msgContainer = document.getElementById('ai-messages');
         if (msgContainer) msgContainer.scrollTop = msgContainer.scrollHeight;
+      } else {
+        appendAiMessage(replyText, 'bot', false, replyTimestamp);
       }
+      replyRendered = true;
 
       const userHistoryText = audioData
-        ? (parsed.transcript ? `[Áudio]: ${parsed.transcript}` : `[Áudio respondido]: ${replyText}`)
+        ? (normalizedParsed.transcript ? `[Áudio]: ${normalizedParsed.transcript}` : `[Áudio respondido]: ${replyText}`)
         : displayText;
       const nowMs = Date.now();
       aiChatHistory.push({ role: 'user', text: userHistoryText, createdAt: nowMs });
@@ -1414,8 +1503,8 @@ async function processAiRequest(displayText, promptText, audioData = null) {
       aiDisplayMessages.push({ text: replyText, type: 'bot', timestamp: replyTimestamp, createdAt: nowMs });
       saveAiChatToStorage();
 
-      if (Array.isArray(parsed.actions) && parsed.actions.length > 0) {
-        const logs = await executeAiActions(parsed.actions);
+      if (Array.isArray(normalizedParsed.actions) && normalizedParsed.actions.length > 0) {
+        const logs = await executeAiActions(normalizedParsed.actions);
         for (const log of logs) {
           const actionMsg = "✓ " + log;
           appendAiMessage(actionMsg, 'action');
@@ -1423,13 +1512,26 @@ async function processAiRequest(displayText, promptText, audioData = null) {
         }
       }
     } catch (err) {
-      if (loadingEl) loadingEl.textContent = err.message;
+      const errMsg = err?.isAiCancelled || abortController.signal.aborted
+        ? 'Processamento interrompido.'
+        : err.message;
+      if (replyRendered) {
+        appendAiMessage('⚠️ ' + errMsg, 'bot', false);
+      } else if (loadingEl && loadingEl.isConnected) {
+        loadingEl.textContent = errMsg;
+      } else {
+        appendAiMessage(errMsg, 'bot', false);
+      }
     } finally {
       try { await wakeLock?.release(); } catch (_) {}
+      aiActiveAbortController = null;
       aiIsProcessing = false;
-      if (sendBtn) sendBtn.disabled = false;
+      syncAiSendButtonState();
       if (micBtn) micBtn.disabled = false;
-      input.focus();
+      const tabAi = document.getElementById('tab-ai');
+      if (tabAi && !tabAi.classList.contains('hidden')) {
+        input.focus();
+      }
     }
   }
 
@@ -1530,7 +1632,10 @@ async function processAiRequest(displayText, promptText, audioData = null) {
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, 120) + 'px';
   };
-  input.addEventListener('input', autoResize);
+  input.addEventListener('input', () => {
+    autoResize();
+    syncAiSendButtonState();
+  });
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -1558,6 +1663,7 @@ async function processAiRequest(displayText, promptText, audioData = null) {
 
     input.value = '';
     input.style.height = 'auto';
+    syncAiSendButtonState();
     await processAiRequest(text, text);
   });
 }

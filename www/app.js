@@ -147,7 +147,13 @@ function switchTab(tabName) {
   }
 
   currentTab = tabName;
-  requestAnimationFrame(() => updateNavIndicator(tabName));
+  requestAnimationFrame(() => {
+    updateNavIndicator(tabName);
+    if (tabName === 'ai') {
+      const aiMsgs = document.getElementById('ai-messages');
+      if (aiMsgs) aiMsgs.scrollTop = aiMsgs.scrollHeight;
+    }
+  });
 }
 
 function formatBRL(value) {
