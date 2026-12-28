@@ -2419,7 +2419,21 @@ textarea:focus-visible {
   display: block;
 }
 
-#apikey-input {
+.modal-card .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.modal-card .form-group label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+#apikey-input,
+#spreadsheet-input {
   width: 100%;
   box-sizing: border-box;
   min-height: 42px;
@@ -2439,7 +2453,8 @@ textarea:focus-visible {
   outline: none;
 }
 
-#apikey-input:focus {
+#apikey-input:focus,
+#spreadsheet-input:focus {
   border-color: #3b82f6;
   background: rgba(255, 255, 255, 0.09);
 }

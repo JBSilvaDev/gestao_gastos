@@ -1,6 +1,8 @@
 const GOOGLE_CLIENT_ID = '624418514831-6qnj6tr42vb7dvom3ik7n0kc87gua220.apps.googleusercontent.com';
 const GOOGLE_SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile';
-const SPREADSHEET_ID = '15W20bARXrzi-pmdkGk5TTFyZbceGfHdBZibFfptjh8w';
+const DEFAULT_SPREADSHEET_ID = '15W20bARXrzi-pmdkGk5TTFyZbceGfHdBZibFfptjh8w';
+const STORAGE_SPREADSHEET_ID_KEY = 'gg_spreadsheet_id';
+let SPREADSHEET_ID = localStorage.getItem(STORAGE_SPREADSHEET_ID_KEY) || DEFAULT_SPREADSHEET_ID;
 const SHEET_NAME = 'Base_Dados';
 const SHEET_GID = 1001;
 const CARD_EXTRACT_SHEET = 'Extrato_Cartao';
@@ -2860,6 +2862,90 @@ document.addEventListener('click', (e) => {
     applyExpenseSelection(null);
   }
 });
+
+function extractSpreadsheetId(raw) {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  const urlMatch = val.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+  return urlMatch ? urlMatch[1] : val;
+}
+
+function initSpreadsheetModal() {
+  const btnOpen = document.getElementById('btn-config-spreadsheet');
+  const modal = document.getElementById('spreadsheet-modal');
+  const form = document.getElementById('spreadsheet-form');
+  const input = document.getElementById('spreadsheet-input');
+  const errorEl = document.getElementById('spreadsheet-error');
+  const cancelBtn = document.getElementById('spreadsheet-cancel-btn');
+  const confirmBtn = document.getElementById('spreadsheet-confirm-btn');
+  const userMenu = document.getElementById('user-menu');
+
+  if (!btnOpen || !modal || !form || !input) return;
+
+  const showError = (msg) => {
+    if (!errorEl) return;
+    errorEl.textContent = msg;
+    errorEl.classList.remove('hidden');
+  };
+
+  const closeModal = () => {
+    modal.classList.add('hidden');
+    if (errorEl) errorEl.classList.add('hidden');
+  };
+
+  btnOpen.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (userMenu) userMenu.classList.add('hidden');
+    if (errorEl) errorEl.classList.add('hidden');
+    input.value = SPREADSHEET_ID || '';
+    modal.classList.remove('hidden');
+    input.focus();
+    input.select();
+  });
+
+  if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const newId = extractSpreadsheetId(input.value);
+    if (!/^[a-zA-Z0-9-_]{15,}$/.test(newId)) {
+      showError('Informe um ID ou link válido de planilha Google Sheets.');
+      return;
+    }
+
+    if (errorEl) errorEl.classList.add('hidden');
+    if (confirmBtn) {
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = 'Validando...';
+    }
+
+    try {
+      await sheetsFetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(newId)}?fields=properties.title`
+      );
+
+      SPREADSHEET_ID = newId;
+      localStorage.setItem(STORAGE_SPREADSHEET_ID_KEY, newId);
+      cardExtractSheetEnsured = false;
+      closeModal();
+
+      if (typeof resetHomeAiInsights === 'function') resetHomeAiInsights();
+      await loadTransactions(true);
+      if (typeof updateAiTabVisibility === 'function') updateAiTabVisibility();
+      if (typeof loadHomeAiInsights === 'function') loadHomeAiInsights();
+      setStatus('Planilha atualizada com sucesso!');
+      setTimeout(() => setStatus(''), 3000);
+    } catch (err) {
+      showError(err?.message || 'Não foi possível acessar esta planilha. Verifique o ID e as permissões.');
+    } finally {
+      if (confirmBtn) {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = 'Validar e Salvar';
+      }
+    }
+  });
+}
+initSpreadsheetModal();
 
 (() => {
   const balanceHeroEl = document.querySelector('#tab-dashboard .balance-hero');

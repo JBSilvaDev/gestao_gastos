@@ -54,16 +54,21 @@
 ### 🔐 Segurança e Nuvem
 - **Login com Google e Biometria:** Autenticação direta com sua conta Google, sem necessidade de senhas adicionais. No Android, sessões salvas podem ser desbloqueadas rapidamente por **digital / biometria do aparelho**.
 - **Proteção de Chaves de API:** Campo de chave de API mascarado como senha e transmissão segura via cabeçalho HTTP.
-- **Dados no seu Google Sheets:** Todos os seus lançamentos ficam armazenados em uma planilha pessoal no Google Drive, dando a você controle total sobre suas finanças.
+- **Dados no seu Google Sheets:** Todos os seus lançamentos ficam armazenados em uma planilha pessoal no Google Drive, dando a você controle total sobre suas finanças. Pelo menu do usuário, na opção **ID da Planilha**, cada usuário pode informar ou trocar o ID (ou link) da própria planilha.
 
 ---
 
 ## 📱 Como Usar o Aplicativo
 
-1. **Acessar o App:** Abra o aplicativo e clique em **Entrar com Google** (ou **Desbloquear com Digital**, se já houver sessão ativa no Android).
-2. **Navegar pelas Abas:**
+1. **Configurar sua Planilha Modelo (Primeiro Uso):**
+   - Utilize a planilha modelo [GESTÃO DE GASTOS.xlsx](EXTRAS_MD/GEST%C3%83O%20DE%20GASTOS.xlsx) disponível neste repositório.
+   - Faça o upload/importação dela para o seu **Google Drive** e abra como **Planilhas Google (Google Sheets)** (ou salve no formato Google Sheets).
+   - Copie o **ID** ou o **link completo** da sua planilha no navegador.
+   - No aplicativo, abra o menu do usuário (no topo, junto ao seu e-mail), clique em **ID da Planilha**, cole o ID ou link e clique em **Validar e Salvar**.
+2. **Acessar o App:** Abra o aplicativo e clique em **Entrar com Google** (ou **Desbloquear com Digital**, se já houver sessão ativa no Android).
+3. **Navegar pelas Abas:**
    - **Principal:** Visualize o saldo (toque no ícone do olho para mostrar ou ocultar valores), a **Análise do Assistente IA** dos últimos 12 meses e os gráficos do período. Puxe a tela para baixo no topo para atualizar os dados.
    - **Transações:** Consulte seus lançamentos divididos entre Pendentes e Pagos/Recebidos, filtre por tipo (Receita/Despesa), toque em um cartão para abrir o extrato detalhado e gerencie o status das contas.
    - **Novo Lançamento (+):** Cadastre novas entradas ou saídas preenchendo valor, categoria, data, opções de gasto fixo/recorrência e observações.
    - **IA:** Disponível após cadastrar sua chave de API pelo menu do usuário; envie comandos em texto ou segure o botão de microfone para falar.
-3. **Quitar um Lançamento:** Na aba Transações, clique em **Pagar** (para despesas) ou **Registrar** (para receitas), confirme a data e o valor final (integral ou parcial) e salve.
+4. **Quitar um Lançamento:** Na aba Transações, clique em **Pagar** (para despesas) ou **Registrar** (para receitas), confirme a data e o valor final (integral ou parcial) e salve.

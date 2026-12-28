@@ -46,6 +46,14 @@
             </svg>
             <span>Incluir Chave de API</span>
           </button>
+          <button id="btn-config-spreadsheet" class="user-menu-item" type="button" role="menuitem">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2"/>
+              <path d="M3 9h18"/>
+              <path d="M9 21V9"/>
+            </svg>
+            <span>ID da Planilha</span>
+          </button>
           <button id="btn-about" class="user-menu-item" type="button" role="menuitem">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="10"/>
@@ -400,6 +408,24 @@
         <div class="modal-actions">
           <button type="button" id="apikey-cancel-btn" class="btn-ghost">Cancelar</button>
           <button type="submit" id="apikey-confirm-btn" class="btn-primary">Validar e Salvar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="spreadsheet-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="spreadsheet-modal-title">
+    <div class="modal-card">
+      <h3 id="spreadsheet-modal-title">ID da Planilha</h3>
+      <p class="modal-subtitle">Cole o ID ou o link completo da sua planilha Google Sheets. O acesso será validado antes de salvar.</p>
+      <form id="spreadsheet-form" class="tx-form">
+        <div class="form-group">
+          <label for="spreadsheet-input">ID ou Link da Planilha</label>
+          <input type="text" id="spreadsheet-input" placeholder="15W20b... ou https://docs.google.com/spreadsheets/d/..." autocomplete="off" required />
+        </div>
+        <p id="spreadsheet-error" class="modal-error hidden"></p>
+        <div class="modal-actions">
+          <button type="button" id="spreadsheet-cancel-btn" class="btn-ghost">Cancelar</button>
+          <button type="submit" id="spreadsheet-confirm-btn" class="btn-primary">Validar e Salvar</button>
         </div>
       </form>
     </div>
