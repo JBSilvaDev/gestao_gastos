@@ -1889,7 +1889,9 @@ function informPayment(tx) {
   }
 
   const todayIso = getLocalIsoDate();
-  paymentDateInput.value = tx.dataPagamento ? toInputDate(tx.dataPagamento) : todayIso;
+  paymentDateInput.value = tx.dataPagamento
+    ? toInputDate(tx.dataPagamento)
+    : (toInputDate(tx.date) || todayIso);
 
   if (tx.gastoFixo && tx.valOrig > 0) {
     paymentAmountGroup.classList.add('hidden');
@@ -2260,6 +2262,30 @@ function viewTransaction(tx) {
   renderViewExtract(tx);
 
   const obsLabelEl = document.getElementById('view-modal-obs-label');
+  const viewPayBtn = document.getElementById('view-pay-btn');
+  if (viewPayBtn) {
+    const closedNonFin = isClosedNonFinancialStatus(tx.status);
+    const settled = isSettledStatus(tx.status);
+    viewPayBtn.classList.toggle('hidden', closedNonFin);
+    if (!closedNonFin) {
+      viewPayBtn.classList.toggle('is-revert', settled);
+      if (settled) {
+        viewPayBtn.innerHTML =
+          '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+            '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>' +
+            '<path d="M3 3v5h5"></path>' +
+          '</svg>' +
+          '<span>Reverter</span>';
+      } else {
+        const label = tx.type === 'Receita' ? 'Registrar' : 'Pagar';
+        viewPayBtn.innerHTML =
+          '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+            '<path d="M20 6 9 17l-5-5"></path>' +
+          '</svg>' +
+          `<span>${label}</span>`;
+      }
+    }
+  }
   const obsItems = String(tx.obs || '')
     .split(/\s*\|\s*|\r?\n+/)
     .map((item) => item.trim())
@@ -2374,12 +2400,25 @@ function viewTransaction(tx) {
 
 const viewModalEl = document.getElementById('view-modal');
 const viewCloseBtn = document.getElementById('view-close-btn');
+const viewPayBtn = document.getElementById('view-pay-btn');
 if (viewModalEl && viewCloseBtn) {
   const closeViewModal = () => {
     activeViewTx = null;
     viewModalEl.classList.add('hidden');
   };
   viewCloseBtn.addEventListener('click', closeViewModal);
+  if (viewPayBtn) {
+    viewPayBtn.addEventListener('click', async () => {
+      const tx = activeViewTx;
+      if (!tx) return;
+      closeViewModal();
+      if (isSettledStatus(tx.status)) {
+        await revertPayment(tx);
+      } else {
+        informPayment(tx);
+      }
+    });
+  }
 }
 
 const viewExtractAddBtn = document.getElementById('view-extract-add-btn');
