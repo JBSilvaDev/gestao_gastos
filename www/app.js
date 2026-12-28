@@ -63,6 +63,7 @@ const txCategory = document.getElementById('tx-category');
 const txCategoryNew = document.getElementById('tx-category-new');
 const txAmount = document.getElementById('tx-amount');
 const txObs = document.getElementById('tx-obs');
+const txObsClearBtn = document.getElementById('tx-obs-clear-btn');
 const txDescCatRow = document.getElementById('tx-desc-cat-row');
 const txFixed = document.getElementById('tx-fixed');
 const txRecurring = document.getElementById('tx-recurring');
@@ -1361,6 +1362,10 @@ function startEdit(tx) {
   txAmount.value = editAmount ? editAmount.toFixed(2).replace('.', ',') : '';
   txObs.value = '';
   txObs.placeholder = tx.obs ? tx.obs : 'Opcional';
+  txObs.dataset.clearObs = 'false';
+  if (txObsClearBtn) {
+    txObsClearBtn.classList.toggle('hidden', !String(tx.obs || '').trim());
+  }
   txFixed.checked = Boolean(tx.gastoFixo);
   txRecurring.checked = Boolean(tx.recorrencia);
   toggleFixedVisibility();
@@ -1378,6 +1383,8 @@ function resetForm() {
   txRowIndex.dataset.createdBy = '';
   txDate.value = getLocalIsoDate();
   txObs.placeholder = 'Opcional';
+  txObs.dataset.clearObs = 'false';
+  if (txObsClearBtn) txObsClearBtn.classList.add('hidden');
   txCategoryNew.classList.add('hidden');
   txCategoryNew.required = false;
   toggleFixedVisibility();
@@ -1436,7 +1443,8 @@ async function saveTransaction(e) {
     : '';
   let finalObs;
   if (existingTx) {
-    const prevObs = (existingTx.obs || '').trim();
+    const shouldClearPrevObs = txObs.dataset.clearObs === 'true';
+    const prevObs = shouldClearPrevObs ? '' : (existingTx.obs || '').trim();
     if (prevObs && datedObs) {
       finalObs = `${prevObs} | ${datedObs}`;
     } else {
@@ -1837,6 +1845,35 @@ function renderViewExtract(tx) {
   listEl.appendChild(ul);
 }
 
+async function updateTransactionObs(tx, nextObsItems) {
+  const nextObs = nextObsItems
+    .map((s) => String(s || '').trim())
+    .filter(Boolean)
+    .join(' | ');
+  setStatus('Atualizando observação...');
+  try {
+    await sheetsFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          valueInputOption: 'USER_ENTERED',
+          data: [
+            { range: `${SHEET_NAME}!L${tx.rowIndex}`, values: [[nextObs]] },
+            { range: `${SHEET_NAME}!R${tx.rowIndex}`, values: [[formatNowBr()]] },
+          ],
+        }),
+      }
+    );
+    await loadTransactions(true);
+    const updatedTx = transactions.find((t) => t.uuid === tx.uuid || t.rowIndex === tx.rowIndex);
+    viewTransaction(updatedTx || { ...tx, obs: nextObs });
+    setStatus('');
+  } catch (err) {
+    setStatus(`Erro ao atualizar observação: ${err.message}`);
+  }
+}
+
 function viewTransaction(tx) {
   const modal = document.getElementById('view-modal');
   const nameEl = document.getElementById('view-modal-name');
@@ -1873,19 +1910,101 @@ function viewTransaction(tx) {
   if (obsItems.length === 0) {
     obsContainer.innerHTML = '<p class="view-obs-empty">Nenhuma observação registrada.</p>';
   } else {
-    const listHtml = obsItems
-      .map((item, idx) => {
-        const isPartialObs = /^parcial\s*\(/i.test(item);
-        const partialClass = isPartialObs ? ' is-partial' : '';
-        return `
-          <li class="view-obs-item${partialClass}">
-            <span class="view-obs-idx">${idx + 1}.</span>
-            <span class="view-obs-text">${escapeHtml(item)}</span>
-          </li>
-        `;
-      })
-      .join('');
-    obsContainer.innerHTML = `<ol class="view-obs-list">${listHtml}</ol>`;
+    const ol = document.createElement('ol');
+    ol.className = 'view-obs-list';
+
+    obsItems.forEach((item, idx) => {
+      const isPartialObs = /^parcial\s*\(/i.test(item);
+      const li = document.createElement('li');
+      li.className = `view-obs-item${isPartialObs ? ' is-partial' : ''}`;
+      li.innerHTML = `
+        <span class="view-obs-idx">${idx + 1}.</span>
+        <span class="view-obs-text">${escapeHtml(item)}</span>
+        <div class="view-obs-actions">
+          <button type="button" class="view-obs-icon-btn" data-obs-action="edit" title="Editar observação" aria-label="Editar observação">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 20h9"></path>
+              <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"></path>
+            </svg>
+          </button>
+          <button type="button" class="view-obs-icon-btn is-delete" data-obs-action="delete" title="Excluir observação" aria-label="Excluir observação">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 6h18"></path>
+              <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path>
+              <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path>
+            </svg>
+          </button>
+        </div>
+      `;
+
+      li.querySelector('[data-obs-action="edit"]')?.addEventListener('click', () => {
+        const textEl = li.querySelector('.view-obs-text');
+        const actionsEl = li.querySelector('.view-obs-actions');
+        if (!textEl || !actionsEl) return;
+
+        const editWrap = document.createElement('div');
+        editWrap.className = 'view-obs-edit-wrap';
+
+        const editInput = document.createElement('input');
+        editInput.type = 'text';
+        editInput.className = 'view-obs-edit-input';
+        editInput.value = item;
+
+        const saveBtn = document.createElement('button');
+        saveBtn.type = 'button';
+        saveBtn.className = 'btn-ghost btn-sm view-obs-save-btn';
+        saveBtn.textContent = 'Salvar';
+
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'btn-ghost btn-sm';
+        cancelBtn.textContent = 'Cancelar';
+
+        const commitEdit = async () => {
+          const updatedText = editInput.value.trim();
+          if (!updatedText || updatedText === item) {
+            viewTransaction(tx);
+            return;
+          }
+          saveBtn.disabled = true;
+          cancelBtn.disabled = true;
+          const nextObsItems = obsItems.map((obsVal, i) => (i === idx ? updatedText : obsVal));
+          await updateTransactionObs(tx, nextObsItems);
+        };
+
+        saveBtn.addEventListener('click', commitEdit);
+        cancelBtn.addEventListener('click', () => viewTransaction(tx));
+        editInput.addEventListener('keydown', (ev) => {
+          if (ev.key === 'Enter') {
+            ev.preventDefault();
+            commitEdit();
+          } else if (ev.key === 'Escape') {
+            ev.preventDefault();
+            viewTransaction(tx);
+          }
+        });
+
+        editWrap.appendChild(editInput);
+        editWrap.appendChild(saveBtn);
+        editWrap.appendChild(cancelBtn);
+        textEl.replaceWith(editWrap);
+        actionsEl.remove();
+        editInput.focus();
+        editInput.setSelectionRange(editInput.value.length, editInput.value.length);
+      });
+
+      li.querySelector('[data-obs-action="delete"]')?.addEventListener('click', async () => {
+        const confirmed = await askDeleteConfirmation();
+        if (!confirmed) return;
+        const nextObsItems = obsItems.filter((_, i) => i !== idx);
+        await updateTransactionObs(tx, nextObsItems);
+      });
+
+      ol.appendChild(li);
+    });
+
+    obsContainer.innerHTML = '';
+    obsContainer.appendChild(ol);
   }
 
   modal.classList.remove('hidden');
@@ -2503,6 +2622,15 @@ txCategory.addEventListener('change', () => {
   if (isNew) txCategoryNew.focus();
 });
 txForm.addEventListener('submit', saveTransaction);
+if (txObsClearBtn) {
+  txObsClearBtn.addEventListener('click', () => {
+    txObs.value = '';
+    txObs.dataset.clearObs = 'true';
+    txObs.placeholder = 'Observações serão limpas ao salvar';
+    txObsClearBtn.classList.add('hidden');
+    txObs.focus();
+  });
+}
 filterType.addEventListener('change', renderList);
 
 navButtons.forEach((btn) => {

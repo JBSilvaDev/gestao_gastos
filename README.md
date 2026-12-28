@@ -31,6 +31,7 @@
 - **Ordenação por Cadastro:** Lançamentos ordenados dos cadastros mais recentes para os mais antigos.
 
 ### 💳 Quitação e Pagamentos
+- **Gestão Completa de Observações:** Ao editar um lançamento, use o ícone de **borracha** no campo de observação para limpar observações antigas ao salvar; nos **Detalhes do Lançamento**, cada observação conta com botões de **editar (lápis)** e **excluir (lixeira)** individualmente.
 - **Modal Personalizado de Pagamento e Pagamento Parcial:** Ao quitar uma pendência, informe a data real do pagamento/recebimento e o valor pago. Caso o pagamento de uma despesa seja parcial (não zere o valor devido), o item permanece em **Pendentes** com o saldo devedor atualizado e a observação automática `Parcial (MM/YY) R$ 0,00`, saindo da lista apenas quando a diferença for zerada.
 - **Ação de Reversão:** Possibilidade de reverter a quitação de qualquer lançamento e retorná-lo ao status **Pendente**.
 - **Edição, Visualização e Exclusão Segura:** Visualize detalhes completos de qualquer lançamento (incluindo observações formatadas em lista), edite dados existentes ou realize exclusões de forma transparente com modal de confirmação personalizado.
