@@ -524,6 +524,28 @@
       </div>
     </div>
   </div>
+
+  <div id="expense-category-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="expense-cat-modal-title">
+    <div class="modal-card view-modal-card">
+      <div class="expense-cat-modal-header">
+        <span id="expense-cat-modal-dot" class="legend-dot"></span>
+        <h3 id="expense-cat-modal-title">Gastos da Categoria</h3>
+      </div>
+      <div class="view-details">
+        <div class="view-field">
+          <span class="view-label">Total no período</span>
+          <strong id="expense-cat-modal-total" class="view-value expense"></strong>
+        </div>
+        <div class="view-field">
+          <span id="expense-cat-modal-count-label" class="view-label">Lançamentos</span>
+          <div id="expense-cat-modal-list" class="view-obs-container"></div>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button type="button" id="expense-cat-close-btn" class="btn-primary">Fechar</button>
+      </div>
+    </div>
+  </div>
   </div>
 
   <script src="app.js?v=26"></script>

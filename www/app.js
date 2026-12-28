@@ -106,6 +106,7 @@ let expensePieSlices = [];
 let expensePieAnimId = null;
 let expensePieRotation = -Math.PI / 2;
 let targetPieRotation = -Math.PI / 2;
+let expenseItemsByCategory = {};
 
 function syncExpensePieAngles() {
   let cursor = expensePieRotation;
@@ -1382,14 +1383,99 @@ function renderSummary() {
   }
 }
 
+function openExpenseCategoryModal(categoryName, totalVal, items, color) {
+  const modal = document.getElementById('expense-category-modal');
+  const titleEl = document.getElementById('expense-cat-modal-title');
+  const dotEl = document.getElementById('expense-cat-modal-dot');
+  const totalEl = document.getElementById('expense-cat-modal-total');
+  const countLabelEl = document.getElementById('expense-cat-modal-count-label');
+  const listEl = document.getElementById('expense-cat-modal-list');
+  if (!modal || !titleEl || !totalEl || !listEl) return;
+
+  titleEl.textContent = categoryName || 'Gastos da Categoria';
+  if (dotEl) dotEl.style.background = color || '#3b82f6';
+  totalEl.textContent = `- ${formatBRL(totalVal || 0)}`;
+  const sortedItems = [...(items || [])].sort((a, b) => (b.realizedAmount ?? 0) - (a.realizedAmount ?? 0));
+  if (countLabelEl) {
+    countLabelEl.textContent = sortedItems.length
+      ? `Lançamentos (${sortedItems.length})`
+      : 'Lançamentos';
+  }
+
+  if (sortedItems.length === 0) {
+    listEl.innerHTML = '<p class="view-obs-empty">Nenhum gasto encontrado nesta categoria.</p>';
+  } else {
+    const ul = document.createElement('ul');
+    ul.className = 'expense-cat-items-list';
+
+    sortedItems.forEach((tx) => {
+      const li = document.createElement('li');
+      li.className = 'expense-cat-item';
+
+      const obsParts = String(tx.obs || '')
+        .split(/\s*\|\s*|\r?\n+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const childExtract = (tx.uuid && cardItemsByParentUuid[tx.uuid]) || [];
+      const dateParts = [];
+      if (tx.date) dateParts.push(`Venc. ${tx.date}`);
+      if (tx.dataPagamento) dateParts.push(`Pago em ${tx.dataPagamento}`);
+      const dateStr = dateParts.join(' • ');
+
+      const obsHtml = obsParts.length > 0
+        ? `<div class="expense-cat-item-obs">${obsParts.map((o) => `<span>• ${escapeHtml(o)}</span>`).join('')}</div>`
+        : '';
+
+      const extractHtml = childExtract.length > 0
+        ? `<div class="expense-cat-item-obs">${childExtract.map((c) => `<span>• ${escapeHtml(c.desc)}${c.date ? ` (${escapeHtml(c.date)})` : ''}: ${escapeHtml(formatBRL(Math.abs(c.amount)))}</span>`).join('')}</div>`
+        : '';
+
+      li.innerHTML = `
+        <div class="expense-cat-item-top">
+          <div class="expense-cat-item-info">
+            <strong>${escapeHtml(tx.desc || tx.category || '-')}</strong>
+            ${dateStr ? `<small>${escapeHtml(dateStr)}</small>` : ''}
+          </div>
+          <span class="expense-cat-item-val">- ${escapeHtml(formatBRL(tx.realizedAmount ?? 0))}</span>
+        </div>
+        ${obsHtml}
+        ${extractHtml}
+      `;
+
+      li.addEventListener('click', () => {
+        modal.classList.add('hidden');
+        viewTransaction(tx);
+      });
+
+      ul.appendChild(li);
+    });
+
+    listEl.innerHTML = '';
+    listEl.appendChild(ul);
+  }
+
+  modal.classList.remove('hidden');
+}
+
+const expenseCatModalEl = document.getElementById('expense-category-modal');
+const expenseCatCloseBtn = document.getElementById('expense-cat-close-btn');
+if (expenseCatModalEl && expenseCatCloseBtn) {
+  expenseCatCloseBtn.addEventListener('click', () => {
+    expenseCatModalEl.classList.add('hidden');
+  });
+}
+
 function renderCharts(periodList) {
   // 1. Despesas por Categoria (Top 6) + Pizza 3D + Legenda lateral
   const expenseMap = {};
+  expenseItemsByCategory = {};
   periodList
     .filter((t) => t.type === 'Despesa' && (t.realizedAmount ?? 0) > 0)
     .forEach((t) => {
       const key = t.category || t.desc;
       expenseMap[key] = (expenseMap[key] || 0) + t.realizedAmount;
+      if (!expenseItemsByCategory[key]) expenseItemsByCategory[key] = [];
+      expenseItemsByCategory[key].push(t);
     });
 
   const topExpenses = Object.entries(expenseMap)
@@ -1412,7 +1498,13 @@ function renderCharts(periodList) {
     `;
     li.addEventListener('click', (e) => {
       e.stopPropagation();
-      applyExpenseSelection(selectedExpenseIdx === i ? null : i);
+      applyExpenseSelection(i);
+      openExpenseCategoryModal(
+        name,
+        val,
+        expenseItemsByCategory[name] || [],
+        CHART_COLORS[i % CHART_COLORS.length]
+      );
     });
     expenseLegendEl.appendChild(li);
   });
