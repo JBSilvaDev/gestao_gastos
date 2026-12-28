@@ -17,6 +17,71 @@ const STORAGE_THEME_KEY = 'gg_theme';
 
 const CHART_COLORS = ['#f59e0b', '#8b5cf6', '#ef4444', '#3b82f6', '#ec4899', '#10b981'];
 
+(() => {
+  const origAdd = EventTarget.prototype.addEventListener;
+  const origRemove = EventTarget.prototype.removeEventListener;
+  const wrappedListeners = new WeakMap();
+
+  EventTarget.prototype.addEventListener = function (type, listener, options) {
+    if (
+      typeof listener === 'function' &&
+      ((type === 'click' && this instanceof HTMLButtonElement) ||
+        (type === 'submit' && this instanceof HTMLFormElement && this.id !== 'ai-chat-form'))
+    ) {
+      let wrapped = wrappedListeners.get(listener);
+      if (!wrapped) {
+        wrapped = function (e) {
+          if (type === 'click' && this instanceof HTMLButtonElement) {
+            if (this.matches('.ai-audio-play-btn, .ai-audio-speed-btn, #btn-toggle-eye, #btn-toggle-eye-tx')) {
+              return listener.call(this, e);
+            }
+            if (this._asyncBusy) return;
+            const res = listener.call(this, e);
+            if (res && typeof res.then === 'function') {
+              this._asyncBusy = true;
+              const prevDisabled = this.disabled;
+              if (!this.classList.contains('is-stop')) this.disabled = true;
+              Promise.resolve(res).finally(() => {
+                this._asyncBusy = false;
+                if (!this.classList.contains('is-stop')) this.disabled = prevDisabled;
+              });
+            }
+            return res;
+          }
+
+          if (type === 'submit' && this instanceof HTMLFormElement) {
+            if (this._asyncSubmitBusy) {
+              e.preventDefault();
+              return;
+            }
+            const res = listener.call(this, e);
+            if (res && typeof res.then === 'function') {
+              this._asyncSubmitBusy = true;
+              const submitBtn = this.querySelector('button[type="submit"]');
+              if (submitBtn) submitBtn.disabled = true;
+              Promise.resolve(res).finally(() => {
+                this._asyncSubmitBusy = false;
+                if (submitBtn) submitBtn.disabled = false;
+              });
+            }
+            return res;
+          }
+
+          return listener.call(this, e);
+        };
+        wrappedListeners.set(listener, wrapped);
+      }
+      return origAdd.call(this, type, wrapped, options);
+    }
+    return origAdd.call(this, type, listener, options);
+  };
+
+  EventTarget.prototype.removeEventListener = function (type, listener, options) {
+    const wrapped = typeof listener === 'function' ? wrappedListeners.get(listener) : null;
+    return origRemove.call(this, type, wrapped || listener, options);
+  };
+})();
+
 let tokenClient = null;
 let accessToken = null;
 let tokenRenewalPromise = null;
@@ -1723,6 +1788,11 @@ async function saveTransaction(e) {
     createdBy,
   ]];
 
+  const submitBtn = txForm.querySelector('button[type="submit"]');
+  if (submitBtn) {
+    if (submitBtn.disabled) return;
+    submitBtn.disabled = true;
+  }
   setStatus('Salvando...');
   try {
     const row = txRowIndex.value;
@@ -1780,6 +1850,8 @@ async function saveTransaction(e) {
     await loadTransactions();
   } catch (err) {
     setStatus(`Erro ao salvar: ${err.message}`);
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 }
 
@@ -1896,6 +1968,11 @@ paymentForm.addEventListener('submit', async (e) => {
     { range: `${SHEET_NAME}!R${tx.rowIndex}`, values: [[formatNowBr()]] }
   );
 
+  const submitBtn = paymentForm.querySelector('button[type="submit"]');
+  if (submitBtn) {
+    if (submitBtn.disabled) return;
+    submitBtn.disabled = true;
+  }
   closePaymentModal();
   setStatus('Registrando...');
   try {
@@ -1912,6 +1989,8 @@ paymentForm.addEventListener('submit', async (e) => {
     await loadTransactions(true);
   } catch (err) {
     setStatus(`Erro ao registrar: ${err.message}`);
+  } finally {
+    if (submitBtn) submitBtn.disabled = false;
   }
 });
 
@@ -2455,6 +2534,11 @@ if (viewExtractForm) {
       : 0;
     const totalInstallments = !editRowVal && qtdRecorrencia >= 2 ? qtdRecorrencia : 1;
 
+    const extractSubmitBtn = viewExtractForm.querySelector('button[type="submit"]');
+    if (extractSubmitBtn) {
+      if (extractSubmitBtn.disabled) return;
+      extractSubmitBtn.disabled = true;
+    }
     viewExtractForm.classList.add('hidden');
     setStatus(totalInstallments > 1 ? `Lançando ${totalInstallments} parcelas...` : 'Salvando item no extrato...');
     try {
@@ -2655,6 +2739,8 @@ if (viewExtractForm) {
       setStatus('');
     } catch (err) {
       setStatus(`Erro ao salvar item: ${err.message}`);
+    } finally {
+      if (extractSubmitBtn) extractSubmitBtn.disabled = false;
     }
   });
 }
@@ -2967,6 +3053,63 @@ function initSpreadsheetModal() {
     }
   });
 }
+function initGlobalButtonGuard() {
+  let globalClickShieldUntil = 0;
+
+  // Ao fechar qualquer modal (.modal-overlay -> .hidden), bloqueia click-through nos elementos de trás
+  if (typeof MutationObserver !== 'undefined') {
+    const observer = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        if (m.target.classList?.contains('hidden')) {
+          globalClickShieldUntil = Date.now() + 450;
+          break;
+        }
+      }
+    });
+    document.querySelectorAll('.modal-overlay').forEach((overlay) => {
+      observer.observe(overlay, { attributes: true, attributeFilter: ['class'] });
+    });
+  }
+
+  document.addEventListener(
+    'pointerdown',
+    (e) => {
+      const btn = e.target?.closest?.('button');
+      if (!btn || btn.disabled || btn.id === 'ai-mic-btn') return;
+      btn.classList.add('is-tapped');
+      clearTimeout(btn._tapTimer);
+      btn._tapTimer = setTimeout(() => btn.classList.remove('is-tapped'), 150);
+    },
+    { passive: true }
+  );
+
+  document.addEventListener(
+    'click',
+    (e) => {
+      const now = Date.now();
+      if (now < globalClickShieldUntil) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+
+      const btn = e.target?.closest?.('button');
+      if (!btn || btn.disabled) return;
+      if (btn.matches('.ai-audio-play-btn, .ai-audio-speed-btn, #btn-toggle-eye, #btn-toggle-eye-tx')) return;
+
+      const last = Number(btn.dataset.lastClickAt || 0);
+      if (last && now - last < 500) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        return;
+      }
+      btn.dataset.lastClickAt = String(now);
+    },
+    true
+  );
+}
+initGlobalButtonGuard();
+
 initSpreadsheetModal();
 
 (() => {

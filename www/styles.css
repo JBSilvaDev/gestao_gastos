@@ -2419,6 +2419,12 @@ textarea:focus-visible {
   display: block;
 }
 
+button.is-tapped {
+  transform: scale(0.95);
+  opacity: 0.78;
+  transition: transform 0.08s ease, opacity 0.08s ease;
+}
+
 .modal-card .form-group {
   display: flex;
   flex-direction: column;

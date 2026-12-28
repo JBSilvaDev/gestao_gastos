@@ -12,7 +12,7 @@
 - **Visão Geral Instantânea:** Acompanhe o **Saldo atual** acumulado (mantido automaticamente na virada de mês) junto às entradas e despesas realizadas no período. Itens pendentes não alteram o saldo até serem pagos ou recebidos, pagamentos antecipados de contas com vencimento futuro já são descontados do saldo na data em que foram pagos, e abatimentos/estornos registrados no extrato do cartão também entram no cálculo.
 - **Análise do Assistente IA (Tela Inicial):** Card inteligente no painel que exibe a projeção mensal consolidada (**Entradas**, **Saídas** e **Saldo final estimado**, diferenciando o resultado do mês do saldo acumulado total) com base na janela de **15 meses** (mês atual, 11 anteriores e 3 futuros). O assistente analisa datas reais de pagamento e recebimento, pagamentos antecipados, débitos atrasados de meses anteriores, dias de fechamento das faturas, compras e parcelas dos cartões e padrões recorrentes para gerar de 2 a 4 alertas classificados como **Crítica**, **Aviso** ou **Sugestão**. A análise fica salva no dispositivo, sendo resetada e gerada novamente automaticamente todo domingo ou sob demanda ao tocar em **Atualizar**, exibindo o progresso da consulta em tempo real.
 - **Gráficos Interativos:**
-  - **Principais Despesas:** Gráfico em rosca destacando as 6 categorias com maiores gastos realizados no período.
+  - **Principais Despesas (Pizza 3D):** Gráfico de pizza 3D destacando as 6 categorias com maiores gastos realizados no período. Ao tocar em uma fatia ou item da legenda, a pizza gira automaticamente trazendo a fatia selecionada para frente e elevando-a com sombra projetada; tocar fora desfaz a seleção.
 - **Modo Privacidade (Olhinho):** Os valores numéricos iniciam ocultos por padrão para maior segurança em locais públicos e podem ser exibidos ou ocultados com um único toque tanto no Painel quanto em Transações.
 - **Filtro por Período:** Seleção fácil de navegação agrupada por ano e mês ou visualização de todos os períodos.
 
@@ -36,13 +36,13 @@
 - **Edição, Visualização e Exclusão Segura:** Visualize detalhes completos de qualquer lançamento (incluindo observações formatadas em lista), edite dados existentes ou realize exclusões de forma transparente com modal de confirmação personalizado.
 
 ### 📱 Experiência Mobile
-- **Navegação Fluida e Gestos:** Barra inferior com indicador animado que desliza entre as abas selecionadas, transição suave ao trocar de tela, gesto horizontal para alternar entre Principal, Transações e IA, e gesto de puxar para baixo no topo da tela para atualizar os dados da planilha.
+- **Navegação Fluida e Gestos:** Barra inferior flutuante com fundo translúcido arredondado, transição suave ao trocar de tela, card de saldo fixo e compacto durante a rolagem na tela inicial, gesto horizontal para alternar entre Principal, Transações e IA, e gesto de puxar para baixo no topo da tela para atualizar os dados da planilha.
 - **Design Adaptativo para Celulares:** Layout otimizado com suporte a margens de segurança para telas com notch (`safe-area-inset`) e rolagem suave sem barras visíveis.
 - **Tema Escuro e Claro:** Visual escuro por padrão com alternância rápida para o modo claro diretamente pelo botão no topo da tela.
 
 ### 🤖 Assistente de IA Financeiro (Gemini)
 - **Acesso Personalizado:** A aba da IA é habilitada dinamicamente apenas para usuários com chave de API cadastrada na aba `API_Keys` da planilha.
-- **Gravação por Long-Press e Player de Áudio:** Pressione e segure o ícone do microfone para gravar áudio em tempo real e solte para enviar comandos de voz diretamente para a IA multimodal. Os áudios enviados ficam disponíveis no próprio chat com um player completo (play/pause, barra de ondas interativa, duração e controle de velocidade 1x/1.5x/2x).
+- **Gravação por Long-Press, Player de Áudio e Reenvio:** Pressione e segure o ícone do microfone para gravar áudio em tempo real e solte para enviar comandos de voz. Os áudios enviados ficam disponíveis no próprio chat com player completo (play/pause, barra de ondas interativa, duração, velocidade 1x/1.5x/2x) e transcrição exibida logo abaixo do player. Caso alguma mensagem falhe ou seja interrompida, o chat oferece a opção **Reenviar** para reiniciar o processamento.
 - **Botão Enviar / Parar Inteligente:** O botão de envio fica cinza e bloqueado quando o campo está vazio, fica azul ao digitar uma mensagem e se transforma em um botão **Parar** durante o processamento para permitir interromper a resposta da IA a qualquer momento.
 - **Notificações de Conclusão:** Receba notificações no dispositivo quando a IA finalizar o processamento de ações em segundo plano.
 - **Modo Tela Ativa (Wake Lock):** A tela do dispositivo permanece ativa automaticamente durante o processamento da IA para evitar interrupções.
