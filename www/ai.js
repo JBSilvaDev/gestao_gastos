@@ -32,6 +32,7 @@ let aiDisplayMessages = [];
 let aiIsProcessing = false;
 let activeAiAudioPlayer = null;
 let aiActiveAbortController = null;
+let aiRetryTurnHandler = null;
 
 function createAiCancelledError() {
   const err = new Error('Processamento interrompido pelo usuário.');
@@ -146,9 +147,23 @@ function loadAiChatFromStorage() {
     const container = document.getElementById('ai-messages');
     if (container && aiDisplayMessages.length > 0) {
       container.innerHTML = '';
+      let lastUserEl = null;
       aiDisplayMessages.forEach((msg) => {
-        appendAiMessage(msg.text, msg.type || 'bot', false, msg.timestamp || '', msg.audio || null);
+        const el = appendAiMessage(msg.text, msg.type || 'bot', false, msg.timestamp || '', msg.audio || null);
+        if ((msg.type || 'bot') === 'user') {
+          lastUserEl = el;
+        }
       });
+
+      const lastMsg = aiDisplayMessages[aiDisplayMessages.length - 1];
+      if (lastMsg && lastMsg.type === 'user' && typeof aiRetryTurnHandler === 'function') {
+        const retryPayload = buildRetryPayloadFromDisplayMsg(lastMsg, lastUserEl);
+        if (retryPayload) {
+          const retryEl = appendAiMessage('Esta mensagem ainda não foi respondida.', 'bot', false);
+          if (retryEl) retryEl.classList.add('ai-msg-unanswered-hint');
+          attachAiRetryButton(retryEl, retryPayload);
+        }
+      }
       return true;
     }
   } catch (err) {
@@ -376,7 +391,8 @@ SUAS CAPACIDADES (SOB DEMANDA DO USUÁRIO):
 REGRAS DE RESPOSTA:
 Responda SEMPRE em JSON válido (sem markdown \`\`\`json) com a seguinte estrutura:
 {
-  "reply": "Sua resposta em português, clara, natural e objetiva para o usuário.",
+  "reply": "Sua resposta em português, clara, natural e objetiva para o usuário. IMPORTANTE: se a entrada for um áudio, NUNCA inclua a transcrição ou repetição do que foi falado no áudio dentro de \"reply\".",
+  "transcript": "Opcional: se a entrada for um áudio, coloque aqui apenas a transcrição literal do que foi falado em português.",
   "actions": [
     // Opcional: inclua apenas se o usuário pediu para inserir, alterar ou desativar algo.
     // Para INSERIR (para cartão novo com 1 ou vários itens de extrato, use "items": [{ "date": "DD/MM/YYYY", "desc": "...", "amount": 45.50, "recorrente": false, "qtdRecorrencia": 0 }]):
@@ -525,7 +541,7 @@ async function callGeminiWithFallback(userMessage, onProgress = () => {}, audioD
       role: 'user',
       parts: audioData
         ? [
-            { text: userMessage || 'Transcreva este áudio em português, entenda o contexto financeiro e execute ou responda ao que foi pedido.' },
+            { text: userMessage || 'Transcreva este áudio em português no campo JSON "transcript" (NUNCA inclua a transcrição dentro de "reply"), entenda o contexto financeiro e execute ou responda ao que foi pedido em "reply".' },
             { inlineData: { mimeType: audioData.mimeType, data: audioData.base64 } },
           ]
         : [{ text: userMessage }],
@@ -1322,6 +1338,61 @@ function createWhatsAppAudioPlayer(audioPayload) {
   return wrapper;
 }
 
+function buildRetryPayloadFromDisplayMsg(msg, userMsgEl = null) {
+  if (!msg || msg.type !== 'user') return null;
+  let audioData = null;
+  if (msg.audio && typeof msg.audio.dataUrl === 'string' && msg.audio.dataUrl.includes(',')) {
+    const [header, base64] = msg.audio.dataUrl.split(',');
+    const mimeMatch = header.match(/^data:([^;]+);/i);
+    const mimeType = mimeMatch ? mimeMatch[1] : 'audio/webm';
+    audioData = {
+      mimeType,
+      base64,
+      dataUrl: msg.audio.dataUrl,
+      durationSec: Number(msg.audio.durationSec) > 0 ? Number(msg.audio.durationSec) : 0,
+    };
+  }
+  return {
+    displayText: msg.text || (audioData ? '🎤 Áudio enviado' : ''),
+    promptText: audioData ? '' : (msg.text || ''),
+    audioData,
+    userMsgEl,
+    userDisplayEntry: msg,
+  };
+}
+
+function attachAiRetryButton(bubbleEl, retryPayload) {
+  if (!bubbleEl || !retryPayload) return;
+  const actionsDiv = document.createElement('div');
+  actionsDiv.className = 'ai-retry-actions';
+
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'ai-retry-btn';
+  btn.innerHTML =
+    '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+      '<path d="M3 12a9 9 0 1 0 3-6.7L3 8"></path>' +
+      '<path d="M3 3v5h5"></path>' +
+    '</svg>' +
+    '<span>Reenviar</span>';
+
+  btn.addEventListener('click', () => {
+    if (aiIsProcessing || typeof aiRetryTurnHandler !== 'function') return;
+    if (bubbleEl.isConnected) {
+      bubbleEl.remove();
+    }
+    aiRetryTurnHandler(retryPayload);
+  });
+
+  actionsDiv.appendChild(btn);
+  bubbleEl.appendChild(actionsDiv);
+}
+
+function clearStaleAiRetryButtons() {
+  document.querySelectorAll('#ai-messages .ai-retry-actions').forEach((el) => el.remove());
+  document.querySelectorAll('#ai-messages .ai-msg-unanswered-hint').forEach((el) => el.remove());
+}
+
 function setAiLoadingContent(el, statusText = '') {
   if (!el) return;
   let statusEl = el.querySelector('.ai-msg-status');
@@ -1346,7 +1417,11 @@ function setAiMessageContent(el, text, type = 'bot', timestamp = '', audioPayloa
   const timeHtml = timestamp ? `<span class="ai-msg-time">${escapeAiHtml(timestamp)}</span>` : '';
   if (audioPayload && audioPayload.dataUrl) {
     el.classList.add('ai-msg-has-audio');
-    el.innerHTML = `<div class="ai-msg-body ai-msg-audio-slot"></div>${timeHtml}`;
+    const transcriptText = typeof audioPayload.transcript === 'string' ? audioPayload.transcript.trim() : '';
+    const transcriptHtml = transcriptText
+      ? `<div class="ai-audio-transcript">"${escapeAiHtml(transcriptText)}"</div>`
+      : '';
+    el.innerHTML = `<div class="ai-msg-body ai-msg-audio-slot"></div>${transcriptHtml}${timeHtml}`;
     const slot = el.querySelector('.ai-msg-audio-slot');
     if (slot) slot.appendChild(createWhatsAppAudioPlayer(audioPayload));
     return;
@@ -1386,41 +1461,6 @@ function initAiChat() {
 
   if (!form || !input) return;
 
-  loadAiChatFromStorage();
-
-  const syncAiSendButtonState = () => {
-    if (!sendBtn) return;
-    if (aiIsProcessing) {
-      sendBtn.disabled = false;
-      sendBtn.type = 'button';
-      sendBtn.classList.add('is-stop');
-      sendBtn.classList.remove('is-ready');
-      sendBtn.title = 'Parar processamento';
-      sendBtn.setAttribute('aria-label', 'Parar processamento');
-      return;
-    }
-
-    const hasText = input.value.trim().length > 0;
-    sendBtn.type = 'submit';
-    sendBtn.disabled = !hasText;
-    sendBtn.classList.remove('is-stop');
-    sendBtn.classList.toggle('is-ready', hasText);
-    sendBtn.title = 'Enviar mensagem';
-    sendBtn.setAttribute('aria-label', 'Enviar mensagem');
-  };
-
-  syncAiSendButtonState();
-
-  if (sendBtn) {
-    sendBtn.addEventListener('click', (e) => {
-      if (!aiIsProcessing) return;
-      e.preventDefault();
-      if (aiActiveAbortController && !aiActiveAbortController.signal.aborted) {
-        aiActiveAbortController.abort();
-      }
-    });
-  }
-
   const micBtn = document.getElementById('ai-mic-btn');
   let mediaRecorder = null;
   let audioChunks = [];
@@ -1446,15 +1486,9 @@ async function notifyActionFinished(actionText) {
     console.warn('[AI] Não foi possível exibir notificação:', err);
   }
 }
-async function processAiRequest(displayText, promptText, audioData = null) {
+async function executeAiTurn({ displayText, promptText, audioData = null, userMsgEl = null, userDisplayEntry = null }) {
     if (aiIsProcessing) return;
-    const audioPayload = audioData
-      ? {
-          dataUrl: audioData.dataUrl || `data:${audioData.mimeType};base64,${audioData.base64}`,
-          durationSec: Number(audioData.durationSec) > 0 ? Number(audioData.durationSec) : 0,
-        }
-      : null;
-    appendAiMessage(displayText, 'user', true, null, audioPayload);
+    clearStaleAiRetryButtons();
 
     aiIsProcessing = true;
     const abortController = new AbortController();
@@ -1493,8 +1527,26 @@ async function processAiRequest(displayText, promptText, audioData = null) {
       }
       replyRendered = true;
 
+      const transcriptText = audioData && typeof normalizedParsed.transcript === 'string'
+        ? normalizedParsed.transcript.trim().replace(/^["“]+|["”]+$/g, '')
+        : '';
+      if (transcriptText && userDisplayEntry && userDisplayEntry.audio) {
+        userDisplayEntry.audio.transcript = transcriptText;
+        if (userMsgEl && userMsgEl.isConnected && !userMsgEl.querySelector('.ai-audio-transcript')) {
+          const transcriptEl = document.createElement('div');
+          transcriptEl.className = 'ai-audio-transcript';
+          transcriptEl.textContent = `"${transcriptText}"`;
+          const timeEl = userMsgEl.querySelector('.ai-msg-time');
+          if (timeEl) {
+            userMsgEl.insertBefore(transcriptEl, timeEl);
+          } else {
+            userMsgEl.appendChild(transcriptEl);
+          }
+        }
+      }
+
       const userHistoryText = audioData
-        ? (normalizedParsed.transcript ? `[Áudio]: ${normalizedParsed.transcript}` : `[Áudio respondido]: ${replyText}`)
+        ? (transcriptText ? `[Áudio]: ${transcriptText}` : `[Áudio respondido]: ${replyText}`)
         : displayText;
       const nowMs = Date.now();
       aiChatHistory.push({ role: 'user', text: userHistoryText, createdAt: nowMs });
@@ -1515,12 +1567,17 @@ async function processAiRequest(displayText, promptText, audioData = null) {
       const errMsg = err?.isAiCancelled || abortController.signal.aborted
         ? 'Processamento interrompido.'
         : err.message;
+      const retryPayload = !replyRendered
+        ? { displayText, promptText, audioData, userMsgEl, userDisplayEntry }
+        : null;
       if (replyRendered) {
         appendAiMessage('⚠️ ' + errMsg, 'bot', false);
       } else if (loadingEl && loadingEl.isConnected) {
-        loadingEl.textContent = errMsg;
+        setAiMessageContent(loadingEl, errMsg, 'bot');
+        attachAiRetryButton(loadingEl, retryPayload);
       } else {
-        appendAiMessage(errMsg, 'bot', false);
+        const fallbackErrEl = appendAiMessage(errMsg, 'bot', false);
+        attachAiRetryButton(fallbackErrEl, retryPayload);
       }
     } finally {
       try { await wakeLock?.release(); } catch (_) {}
@@ -1534,6 +1591,57 @@ async function processAiRequest(displayText, promptText, audioData = null) {
       }
     }
   }
+
+async function processAiRequest(displayText, promptText, audioData = null) {
+    if (aiIsProcessing) return;
+    clearStaleAiRetryButtons();
+    const audioPayload = audioData
+      ? {
+          dataUrl: audioData.dataUrl || `data:${audioData.mimeType};base64,${audioData.base64}`,
+          durationSec: Number(audioData.durationSec) > 0 ? Number(audioData.durationSec) : 0,
+        }
+      : null;
+    const userMsgEl = appendAiMessage(displayText, 'user', true, null, audioPayload);
+    const userDisplayEntry = aiDisplayMessages[aiDisplayMessages.length - 1] || null;
+    await executeAiTurn({ displayText, promptText, audioData, userMsgEl, userDisplayEntry });
+  }
+
+  aiRetryTurnHandler = executeAiTurn;
+
+  const syncAiSendButtonState = () => {
+    if (!sendBtn) return;
+    if (aiIsProcessing) {
+      sendBtn.disabled = false;
+      sendBtn.type = 'button';
+      sendBtn.classList.add('is-stop');
+      sendBtn.classList.remove('is-ready');
+      sendBtn.title = 'Parar processamento';
+      sendBtn.setAttribute('aria-label', 'Parar processamento');
+      return;
+    }
+
+    const hasText = input.value.trim().length > 0;
+    sendBtn.type = 'submit';
+    sendBtn.disabled = !hasText;
+    sendBtn.classList.remove('is-stop');
+    sendBtn.classList.toggle('is-ready', hasText);
+    sendBtn.title = 'Enviar mensagem';
+    sendBtn.setAttribute('aria-label', 'Enviar mensagem');
+  };
+
+  syncAiSendButtonState();
+
+  if (sendBtn) {
+    sendBtn.addEventListener('click', (e) => {
+      if (!aiIsProcessing) return;
+      e.preventDefault();
+      if (aiActiveAbortController && !aiActiveAbortController.signal.aborted) {
+        aiActiveAbortController.abort();
+      }
+    });
+  }
+
+  loadAiChatFromStorage();
 
   if (micBtn && navigator.mediaDevices?.getUserMedia) {
     let recordingStartTime = 0;
