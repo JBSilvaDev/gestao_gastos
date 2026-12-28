@@ -1515,9 +1515,9 @@ function renderList() {
     .filter((t) => !isSettled(t))
     .forEach((t) => pendingMap.set(t.rowIndex, t));
 
-  // Débitos não pagos de meses anteriores devem aparecer nas pendências independente do filtro aplicado
+  // Lançamentos (despesas e receitas) não resolvidos de meses anteriores devem aparecer nas pendências independente do filtro aplicado
   transactions.forEach((t) => {
-    if (t.type !== 'Despesa' || isSettled(t)) return;
+    if (isSettled(t)) return;
     const txPeriod = getTxAnoMes(t);
     if (txPeriod && txPeriod < referencePeriod && !pendingMap.has(t.rowIndex)) {
       pendingMap.set(t.rowIndex, t);
@@ -1880,21 +1880,38 @@ async function saveTransaction(e) {
       if (!existingPeriods.has(curAnoMes)) break;
       const matchSib = transactions.find((t) => {
         if (!t.ativo || t.rowIndex === existingTx.rowIndex || t.anoMes !== curAnoMes) return false;
-        if (t.type !== txType.value || t.category !== categoryValue) return false;
+        if (t.type !== txType.value) return false;
+        if (t.category !== existingTx.category && t.category !== categoryValue) return false;
         const sibInst = parseTxInstallmentSuffix(t.desc);
         const sibBase = sibInst ? sibInst.baseDesc : t.desc;
         return sibBase === prevBaseDesc || sibBase === baseDesc;
       });
+      const curBrDate = advanceBrDateWithPeriodOffset(brDate, anoMes, curAnoMes);
       const curDesc = `${baseDesc} (${i}/${totalInstallments})`;
       const curRec = i < totalInstallments ? 'TRUE' : 'FALSE';
       if (matchSib) {
-        existingSeriesUpdates.push(
+        const sibValFinal = isSettledStatus(matchSib.status)
+          ? (matchSib.valFinal > 0 ? matchSib.valFinal : valOrig)
+          : (matchSib.valFinal > 0 ? matchSib.valFinal : '');
+        const sibUpdates = [
+          { range: `${SHEET_NAME}!D${matchSib.rowIndex}`, values: [[curBrDate]] },
+          { range: `${SHEET_NAME}!F${matchSib.rowIndex}`, values: [[categoryValue]] },
           { range: `${SHEET_NAME}!G${matchSib.rowIndex}`, values: [[curDesc]] },
+          { range: `${SHEET_NAME}!H${matchSib.rowIndex}`, values: [[valOrig]] },
+          { range: `${SHEET_NAME}!J${matchSib.rowIndex}`, values: [[computeDiferenca(valOrig, sibValFinal)]] },
+          { range: `${SHEET_NAME}!M${matchSib.rowIndex}`, values: [[gastoFixo]] },
           { range: `${SHEET_NAME}!O${matchSib.rowIndex}`, values: [[curRec]] },
-          { range: `${SHEET_NAME}!R${matchSib.rowIndex}`, values: [[nowBr]] }
-        );
+          { range: `${SHEET_NAME}!R${matchSib.rowIndex}`, values: [[nowBr]] },
+        ];
+        if (txObs.dataset.clearObs === 'true') {
+          sibUpdates.push({ range: `${SHEET_NAME}!L${matchSib.rowIndex}`, values: [[datedObs]] });
+        } else if (datedObs) {
+          const prevSibObs = String(matchSib.obs || '').trim();
+          const nextSibObs = prevSibObs ? `${prevSibObs} | ${datedObs}` : datedObs;
+          sibUpdates.push({ range: `${SHEET_NAME}!L${matchSib.rowIndex}`, values: [[nextSibObs]] });
+        }
+        existingSeriesUpdates.push(...sibUpdates);
       } else {
-        const curBrDate = advanceBrDateWithPeriodOffset(brDate, anoMes, curAnoMes);
         const curMesRef = getMesReferenciaFromAnoMes(curAnoMes);
         const curAnoRef = getAnoFromAnoMes(curAnoMes);
         const curUuid = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${i}`;
