@@ -206,8 +206,8 @@ function animate3DPieExpenses() {
     let needsMore = false;
 
     const rotDiff = targetPieRotation - expensePieRotation;
-    if (Math.abs(rotDiff) > 0.004) {
-      expensePieRotation += rotDiff * 0.16;
+    if (Math.abs(rotDiff) > 0.003) {
+      expensePieRotation += rotDiff * 0.07;
       syncExpensePieAngles();
       needsMore = true;
     } else if (expensePieRotation !== targetPieRotation) {
@@ -221,8 +221,8 @@ function animate3DPieExpenses() {
       const diffOffset = targetOffset - slice.offset;
       const diffLift = targetLift - (slice.lift || 0);
       if (Math.abs(diffOffset) > 0.25 || Math.abs(diffLift) > 0.2) {
-        slice.offset += diffOffset * 0.22;
-        slice.lift = (slice.lift || 0) + diffLift * 0.22;
+        slice.offset += diffOffset * 0.14;
+        slice.lift = (slice.lift || 0) + diffLift * 0.14;
         needsMore = true;
       } else {
         slice.offset = targetOffset;
@@ -2860,6 +2860,27 @@ document.addEventListener('click', (e) => {
     applyExpenseSelection(null);
   }
 });
+
+(() => {
+  const balanceHeroEl = document.querySelector('#tab-dashboard .balance-hero');
+  if (!balanceHeroEl) return;
+  let isHeroCompact = false;
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (currentTab !== 'dashboard') return;
+      const y = window.scrollY || window.pageYOffset || 0;
+      if (!isHeroCompact && y > 28) {
+        isHeroCompact = true;
+        balanceHeroEl.classList.add('is-compact');
+      } else if (isHeroCompact && y < 12) {
+        isHeroCompact = false;
+        balanceHeroEl.classList.remove('is-compact');
+      }
+    },
+    { passive: true }
+  );
+})();
 btnCancelEdit.addEventListener('click', () => {
   resetForm();
   switchTab('transactions');
