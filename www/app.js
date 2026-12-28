@@ -33,8 +33,31 @@ const getCurrentAnoMes = () => {
 };
 let selectedPeriod = getCurrentAnoMes();
 
-let periodsChart = null;
 let expensesChart = null;
+let selectedExpenseIdx = null;
+let activeExpenseCount = 0;
+
+function applyExpenseSelection(idx) {
+  const nextIdx = typeof idx === 'number' && idx >= 0 && idx < activeExpenseCount ? idx : null;
+  selectedExpenseIdx = nextIdx;
+
+  if (expensesChart && expensesChart.data?.datasets?.[0]) {
+    const baseColors = Array.from({ length: activeExpenseCount }, (_, i) => CHART_COLORS[i % CHART_COLORS.length]);
+    expensesChart.data.datasets[0].backgroundColor = baseColors.map((color, i) =>
+      nextIdx === null || nextIdx === i ? color : `${color}30`
+    );
+    expensesChart.data.datasets[0].offset = baseColors.map((_, i) => (nextIdx === i ? 10 : 0));
+    expensesChart.update();
+  }
+
+  if (expenseLegendEl) {
+    const items = expenseLegendEl.querySelectorAll('li');
+    items.forEach((li, i) => {
+      li.classList.toggle('is-selected', nextIdx !== null && i === nextIdx);
+      li.classList.toggle('is-dimmed', nextIdx !== null && i !== nextIdx);
+    });
+  }
+}
 
 const loginScreen = document.getElementById('login-screen');
 const appScreen = document.getElementById('app-screen');
@@ -1067,9 +1090,13 @@ function renderCharts(periodList) {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 6);
 
+  selectedExpenseIdx = null;
+  activeExpenseCount = topExpenses.length;
+
   expenseLegendEl.innerHTML = '';
   topExpenses.forEach(([name, val], i) => {
     const li = document.createElement('li');
+    li.className = 'expense-legend-item';
     li.innerHTML = `
       <span class="legend-left">
         <span class="legend-dot" style="background:${CHART_COLORS[i % CHART_COLORS.length]}"></span>
@@ -1077,6 +1104,10 @@ function renderCharts(periodList) {
       </span>
       <strong>${formatBRL(val)}</strong>
     `;
+    li.addEventListener('click', (e) => {
+      e.stopPropagation();
+      applyExpenseSelection(selectedExpenseIdx === i ? null : i);
+    });
     expenseLegendEl.appendChild(li);
   });
 
@@ -1088,7 +1119,8 @@ function renderCharts(periodList) {
       datasets: [
         {
           data: topExpenses.map(([, val]) => val),
-          backgroundColor: CHART_COLORS,
+          backgroundColor: topExpenses.map((_, i) => CHART_COLORS[i % CHART_COLORS.length]),
+          offset: topExpenses.map(() => 0),
           borderWidth: 0,
         },
       ],
@@ -1098,54 +1130,13 @@ function renderCharts(periodList) {
       responsive: true,
       maintainAspectRatio: false,
       plugins: { legend: { display: false } },
-    },
-  });
-
-  // 3. Receitas vs Despesas por Período (ordenado cronologicamente; agrupa por mês em "Todos")
-  const periodsMap = {};
-  const isAllPeriods = selectedPeriod === 'Todos';
-  periodList.forEach((t) => {
-    let sortKey = '9999-99-99';
-    let label = t.date || 'Sem data';
-    if (isAllPeriods) {
-      const anoMes = getTxCashflowAnoMes(t);
-      if (/^\d{4}-\d{2}$/.test(anoMes)) {
-        sortKey = anoMes;
-        const [y, m] = anoMes.split('-');
-        label = `${m}/${y}`;
-      }
-    } else {
-      const effectiveDate = t.dataPagamento || t.date;
-      const match = String(effectiveDate || '').match(/^(\d{2})\/(\d{2})\/(\d{4})/);
-      if (match) {
-        sortKey = `${match[3]}-${match[2]}-${match[1]}`;
-        label = `${match[1]}/${match[2]}`;
-      }
-    }
-    if (!periodsMap[sortKey]) periodsMap[sortKey] = { label, income: 0, expense: 0 };
-    if (t.type === 'Receita') periodsMap[sortKey].income += (t.realizedAmount ?? 0);
-    else periodsMap[sortKey].expense += (t.realizedAmount ?? 0);
-  });
-
-  const sortedPeriodKeys = Object.keys(periodsMap).sort();
-  const periodLabels = sortedPeriodKeys.map((k) => periodsMap[k].label);
-  if (periodsChart) periodsChart.destroy();
-  periodsChart = new Chart(document.getElementById('chart-periods'), {
-    type: 'bar',
-    data: {
-      labels: periodLabels,
-      datasets: [
-        { label: 'Receitas', data: sortedPeriodKeys.map((k) => periodsMap[k].income), backgroundColor: '#22c55e', borderRadius: 6 },
-        { label: 'Despesas', data: sortedPeriodKeys.map((k) => periodsMap[k].expense), backgroundColor: '#ef4444', borderRadius: 6 },
-      ],
-    },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      plugins: { legend: { labels: { color: mutedColor } } },
-      scales: {
-        x: { ticks: { color: mutedColor }, grid: { display: false } },
-        y: { ticks: { color: mutedColor }, grid: { color: gridColor } },
+      onClick: (_event, elements) => {
+        if (elements && elements.length > 0) {
+          const clickedIdx = elements[0].index;
+          applyExpenseSelection(selectedExpenseIdx === clickedIdx ? null : clickedIdx);
+        } else {
+          applyExpenseSelection(null);
+        }
       },
     },
   });
@@ -2572,7 +2563,6 @@ btnLogout.addEventListener('click', () => {
   tokenRenewalPromise = null;
   transactions = [];
   sheetLastRow = 1;
-  if (periodsChart) { periodsChart.destroy(); periodsChart = null; }
   if (expensesChart) { expensesChart.destroy(); expensesChart = null; }
   if (typeof resetAiChat === 'function') resetAiChat();
   if (typeof resetHomeAiInsights === 'function') resetHomeAiInsights();
@@ -2631,7 +2621,12 @@ periodBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   periodMenu.classList.toggle('hidden');
 });
-document.addEventListener('click', () => periodMenu.classList.add('hidden'));
+document.addEventListener('click', (e) => {
+  periodMenu.classList.add('hidden');
+  if (selectedExpenseIdx !== null && !e.target.closest('#chart-expenses, #expense-legend')) {
+    applyExpenseSelection(null);
+  }
+});
 btnCancelEdit.addEventListener('click', () => {
   resetForm();
   switchTab('transactions');

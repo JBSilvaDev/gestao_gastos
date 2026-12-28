@@ -13,7 +13,6 @@
 - **Análise do Assistente IA (Tela Inicial):** Card inteligente no painel que exibe a projeção mensal consolidada (**Entradas**, **Saídas** e **Saldo final estimado**, diferenciando o resultado do mês do saldo acumulado total) com base na janela de **15 meses** (mês atual, 11 anteriores e 3 futuros). O assistente analisa datas reais de pagamento e recebimento, pagamentos antecipados, débitos atrasados de meses anteriores, dias de fechamento das faturas, compras e parcelas dos cartões e padrões recorrentes para gerar de 2 a 4 alertas classificados como **Crítica**, **Aviso** ou **Sugestão**. A análise fica salva no dispositivo, sendo resetada e gerada novamente automaticamente todo domingo ou sob demanda ao tocar em **Atualizar**, exibindo o progresso da consulta em tempo real.
 - **Gráficos Interativos:**
   - **Principais Despesas:** Gráfico em rosca destacando as 6 categorias com maiores gastos realizados no período.
-  - **Receitas vs. Despesas por Período:** Comparativo de entradas e saídas ao longo do tempo (por dia no mês selecionado ou por mês na visão de todos os períodos).
 - **Modo Privacidade (Olhinho):** Os valores numéricos iniciam ocultos por padrão para maior segurança em locais públicos e podem ser exibidos ou ocultados com um único toque tanto no Painel quanto em Transações.
 - **Filtro por Período:** Seleção fácil de navegação agrupada por ano e mês ou visualização de todos os períodos.
 

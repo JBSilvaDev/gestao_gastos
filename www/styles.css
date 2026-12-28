@@ -744,6 +744,20 @@ textarea:focus-visible {
   justify-content: space-between;
   font-size: 13px;
   gap: 8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: opacity 0.2s ease, background 0.2s ease, transform 0.15s ease;
+}
+
+.expense-legend li.is-selected {
+  background: rgba(59, 130, 246, 0.14);
+  font-weight: 700;
+  transform: translateX(2px);
+}
+
+.expense-legend li.is-dimmed {
+  opacity: 0.32;
 }
 
 .legend-left {
