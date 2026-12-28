@@ -1350,12 +1350,16 @@ function buildRetryPayloadFromDisplayMsg(msg, userMsgEl = null) {
       base64,
       dataUrl: msg.audio.dataUrl,
       durationSec: Number(msg.audio.durationSec) > 0 ? Number(msg.audio.durationSec) : 0,
+      ...(msg.audio.transcript ? { localTranscript: msg.audio.transcript } : {}),
     };
   }
+  const useLocalTranscript = Boolean(
+    audioData && audioData.durationSec >= 7 && audioData.localTranscript
+  );
   return {
     displayText: msg.text || (audioData ? '🎤 Áudio enviado' : ''),
-    promptText: audioData ? '' : (msg.text || ''),
-    audioData,
+    promptText: useLocalTranscript ? audioData.localTranscript : (audioData ? '' : (msg.text || '')),
+    audioData: useLocalTranscript ? { ...audioData, skipGeminiAudio: true } : audioData,
     userMsgEl,
     userDisplayEntry: msg,
   };
@@ -1502,6 +1506,7 @@ async function executeAiTurn({ displayText, promptText, audioData = null, userMs
     try { wakeLock = await navigator.wakeLock?.request('screen'); } catch (_) {}
 
     try {
+      const sendAudioToGemini = audioData && !audioData.skipGeminiAudio ? audioData : null;
       const { parsed, modelUsed } = await callGeminiWithFallback(
         promptText,
         (status) => {
@@ -1509,7 +1514,7 @@ async function executeAiTurn({ displayText, promptText, audioData = null, userMs
             setAiLoadingContent(loadingEl, status);
           }
         },
-        audioData,
+        sendAudioToGemini,
         abortController.signal
       );
       if (abortController.signal.aborted) throw createAiCancelledError();
@@ -1527,9 +1532,13 @@ async function executeAiTurn({ displayText, promptText, audioData = null, userMs
       }
       replyRendered = true;
 
-      const transcriptText = audioData && typeof normalizedParsed.transcript === 'string'
+      const localTranscript = audioData && typeof audioData.localTranscript === 'string'
+        ? audioData.localTranscript.trim()
+        : '';
+      const geminiTranscript = audioData && typeof normalizedParsed.transcript === 'string'
         ? normalizedParsed.transcript.trim().replace(/^["“]+|["”]+$/g, '')
         : '';
+      const transcriptText = localTranscript || geminiTranscript;
       if (transcriptText && userDisplayEntry && userDisplayEntry.audio) {
         userDisplayEntry.audio.transcript = transcriptText;
         if (userMsgEl && userMsgEl.isConnected && !userMsgEl.querySelector('.ai-audio-transcript')) {
@@ -1595,10 +1604,14 @@ async function executeAiTurn({ displayText, promptText, audioData = null, userMs
 async function processAiRequest(displayText, promptText, audioData = null) {
     if (aiIsProcessing) return;
     clearStaleAiRetryButtons();
+    const initialTranscript = audioData && typeof audioData.localTranscript === 'string'
+      ? audioData.localTranscript.trim()
+      : '';
     const audioPayload = audioData
       ? {
           dataUrl: audioData.dataUrl || `data:${audioData.mimeType};base64,${audioData.base64}`,
           durationSec: Number(audioData.durationSec) > 0 ? Number(audioData.durationSec) : 0,
+          ...(initialTranscript ? { transcript: initialTranscript } : {}),
         }
       : null;
     const userMsgEl = appendAiMessage(displayText, 'user', true, null, audioPayload);
@@ -1683,6 +1696,61 @@ async function processAiRequest(displayText, promptText, audioData = null) {
         audioChunks = [];
         recordingStartTime = Date.now();
 
+        // Transcrição ao vivo em paralelo (usada se áudio >= 7s para economizar tokens)
+        const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+        let recognition = null;
+        let finalLiveTranscript = '';
+        let interimLiveTranscript = '';
+        let recognitionEnded = false;
+        let onRecognitionEndResolve = null;
+
+        if (SpeechRec) {
+          try {
+            recognition = new SpeechRec();
+            recognition.lang = 'pt-BR';
+            recognition.continuous = true;
+            recognition.interimResults = true;
+            recognition.onresult = (ev) => {
+              let nextFinal = '';
+              let nextInterim = '';
+              for (let i = 0; i < ev.results.length; i++) {
+                const res = ev.results[i];
+                if (res.isFinal) nextFinal += res[0].transcript + ' ';
+                else nextInterim += res[0].transcript;
+              }
+              finalLiveTranscript = nextFinal.trim();
+              interimLiveTranscript = nextInterim.trim();
+            };
+            recognition.onerror = () => {
+              recognitionEnded = true;
+              onRecognitionEndResolve?.();
+            };
+            recognition.onend = () => {
+              recognitionEnded = true;
+              onRecognitionEndResolve?.();
+            };
+            recognition.start();
+          } catch (_) {
+            recognition = null;
+          }
+        }
+
+        const stopLiveRecognitionAndRead = async () => {
+          if (!recognition) return '';
+          if (!recognitionEnded) {
+            await new Promise((resolve) => {
+              onRecognitionEndResolve = resolve;
+              try {
+                recognition.stop();
+              } catch (_) {
+                resolve();
+              }
+              setTimeout(resolve, 260);
+            });
+          }
+          return `${finalLiveTranscript} ${interimLiveTranscript}`.replace(/\s+/g, ' ').trim();
+        };
+
         mediaRecorder.ondataavailable = (ev) => {
           if (ev.data.size > 0) audioChunks.push(ev.data);
         };
@@ -1690,14 +1758,32 @@ async function processAiRequest(displayText, promptText, audioData = null) {
         mediaRecorder.onstop = () => {
           stream.getTracks().forEach((t) => t.stop());
           const durationMs = Date.now() - recordingStartTime;
-          if (audioChunks.length === 0 || durationMs < 400) return;
+          if (audioChunks.length === 0 || durationMs < 400) {
+            if (recognition) { try { recognition.stop(); } catch (_) {} }
+            return;
+          }
           const blob = new Blob(audioChunks, { type: activeMimeType });
           const durationSec = Number((durationMs / 1000).toFixed(1));
           const reader = new FileReader();
-          reader.onloadend = () => {
+          reader.onloadend = async () => {
             const dataUrl = String(reader.result);
             const base64 = dataUrl.split(',')[1];
-            processAiRequest('🎤 Áudio enviado', '', { mimeType: activeMimeType, base64, dataUrl, durationSec });
+            const liveTranscript = durationSec >= 7 ? await stopLiveRecognitionAndRead() : '';
+            if (recognition && durationSec < 7) {
+              try { recognition.stop(); } catch (_) {}
+            }
+            const useHybridTextOnly = durationSec >= 7 && liveTranscript.length > 0;
+            processAiRequest(
+              '🎤 Áudio enviado',
+              useHybridTextOnly ? liveTranscript : '',
+              {
+                mimeType: activeMimeType,
+                base64,
+                dataUrl,
+                durationSec,
+                ...(useHybridTextOnly ? { localTranscript: liveTranscript, skipGeminiAudio: true } : {}),
+              }
+            );
           };
           reader.readAsDataURL(blob);
         };
