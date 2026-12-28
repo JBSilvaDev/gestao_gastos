@@ -1651,8 +1651,9 @@ function formatNowBr() {
 
 function toggleFixedVisibility() {
   const isExpense = txType.value === 'Despesa';
-  txFixedRow.classList.toggle('hidden', !isExpense);
-  if (!isExpense) txFixed.checked = false;
+  const showFixed = isExpense || Boolean(txRecurring?.checked) || Boolean(txInstallment?.checked);
+  txFixedRow.classList.toggle('hidden', !showFixed);
+  if (!showFixed) txFixed.checked = false;
 }
 
 function syncTypeSegment() {
@@ -1678,7 +1679,9 @@ function updateCreditCardFormState() {
   txCategory.required = true;
   txCategoryNew.required = txCategory.value === '__new__';
 
-  txFixedRow.classList.toggle('hidden', !isExpense);
+  const showFixed = isExpense || Boolean(txRecurring?.checked) || Boolean(txInstallment?.checked);
+  txFixedRow.classList.toggle('hidden', !showFixed);
+  if (!showFixed) txFixed.checked = false;
   if (txRecurringRow) {
     txRecurringRow.classList.remove('hidden');
   }
@@ -3470,6 +3473,8 @@ if (txRecurring) {
     if (txRecurring.checked && txInstallment?.checked) {
       txInstallment.checked = false;
       updateCreditCardFormState();
+    } else {
+      toggleFixedVisibility();
     }
   });
 }
