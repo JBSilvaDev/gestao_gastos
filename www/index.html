@@ -238,6 +238,19 @@
                   <span>🔄 Recorrente mensal</span>
                 </label>
               </div>
+              <div id="tx-installment-row" class="toggle-chip-wrap">
+                <label class="toggle-chip">
+                  <input type="checkbox" id="tx-installment" />
+                  <span>📦 Parcelado</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="tx-installment-count-row" class="form-row form-row-single hidden">
+              <label>
+                Quantidade de parcelas
+                <input type="number" id="tx-installment-count" min="2" max="120" step="1" placeholder="Ex: 12" />
+              </label>
             </div>
 
             <div class="form-actions">

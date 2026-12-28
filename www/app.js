@@ -363,6 +363,10 @@ const txFixed = document.getElementById('tx-fixed');
 const txRecurring = document.getElementById('tx-recurring');
 const txFixedRow = document.getElementById('tx-fixed-row');
 const txRecurringRow = document.getElementById('tx-recurring-row');
+const txInstallment = document.getElementById('tx-installment');
+const txInstallmentRow = document.getElementById('tx-installment-row');
+const txInstallmentCountRow = document.getElementById('tx-installment-count-row');
+const txInstallmentCount = document.getElementById('tx-installment-count');
 const btnCancelEdit = document.getElementById('btn-cancel-edit');
 
 const filterType = document.getElementById('filter-type');
@@ -818,6 +822,22 @@ function isSheetTrue(val) {
   return normalized === 'TRUE' || normalized === 'VERDADEIRO';
 }
 
+function parseTxInstallmentSuffix(desc) {
+  const m = String(desc || '').trim().match(/^(.*?)\s*\((\d+)\/(\d+)\)\s*$/);
+  if (!m) return null;
+  const current = parseInt(m[2], 10);
+  const total = parseInt(m[3], 10);
+  if (!Number.isFinite(current) || !Number.isFinite(total) || total < 2) return null;
+  return { baseDesc: m[1].trim(), current, total };
+}
+
+function diffAnoMesMonths(fromAnoMes, toAnoMes) {
+  if (!/^\d{4}-\d{2}$/.test(fromAnoMes) || !/^\d{4}-\d{2}$/.test(toAnoMes)) return 1;
+  const [y1, m1] = fromAnoMes.split('-').map(Number);
+  const [y2, m2] = toAnoMes.split('-').map(Number);
+  return Math.max(1, (y2 - y1) * 12 + (m2 - m1));
+}
+
 async function replicateRecurringTransactions(allTransactions) {
   const now = new Date();
   console.log('[Recorrencia] Iniciando verificação...', {
@@ -834,7 +854,10 @@ async function replicateRecurringTransactions(allTransactions) {
   const recurringByKey = new Map();
   for (const tx of allTransactions) {
     if (!tx.recorrencia || !tx.ativo || tx.anoMes >= targetAnoMes) continue;
-    const key = `${tx.type}|${tx.category}|${tx.desc}`;
+    const inst = parseTxInstallmentSuffix(tx.desc);
+    if (inst && inst.current >= inst.total) continue;
+    const baseDesc = inst ? inst.baseDesc : tx.desc;
+    const key = `${tx.type}|${tx.category}|${baseDesc}`;
     const existing = recurringByKey.get(key);
     if (!existing || tx.anoMes >= existing.anoMes) {
       recurringByKey.set(key, tx);
@@ -847,7 +870,10 @@ async function replicateRecurringTransactions(allTransactions) {
   const existingKeysInMonth = new Set(
     allTransactions
       .filter((tx) => tx.ativo && tx.anoMes === targetAnoMes)
-      .map((tx) => `${tx.type}|${tx.category}|${tx.desc}`)
+      .map((tx) => {
+        const inst = parseTxInstallmentSuffix(tx.desc);
+        return `${tx.type}|${tx.category}|${inst ? inst.baseDesc : tx.desc}`;
+      })
   );
   console.log('[Recorrencia] Já existentes no mês alvo:', existingKeysInMonth.size);
 
@@ -855,6 +881,23 @@ async function replicateRecurringTransactions(allTransactions) {
   const sourceRowIndices = [];
   for (const [key, tx] of recurringByKey.entries()) {
     if (existingKeysInMonth.has(key)) continue;
+
+    const inst = parseTxInstallmentSuffix(tx.desc);
+    let nextDesc = tx.desc;
+    let nextRecorrencia = 'TRUE';
+    let valorOriginal = tx.gastoFixo ? tx.valOrig : '';
+
+    if (inst) {
+      const monthDiff = diffAnoMesMonths(tx.anoMes, targetAnoMes);
+      const nextNum = inst.current + monthDiff;
+      if (nextNum > inst.total) {
+        sourceRowIndices.push(tx.rowIndex);
+        continue;
+      }
+      nextDesc = `${inst.baseDesc} (${nextNum}/${inst.total})`;
+      nextRecorrencia = nextNum < inst.total ? 'TRUE' : 'FALSE';
+      valorOriginal = tx.valOrig || '';
+    }
 
     sourceRowIndices.push(tx.rowIndex);
 
@@ -865,7 +908,6 @@ async function replicateRecurringTransactions(allTransactions) {
     const uuid = crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random());
     const tipoPlanilha = tx.type === 'Receita' ? 'Entrada' : 'Saída';
     const status = 'Pendente';
-    const valorOriginal = tx.gastoFixo ? tx.valOrig : '';
     const valorFinal = '';
     const createdBy = loggedEmail && loggedEmail !== 'Conectado' ? loggedEmail : (tx.createdBy || '');
 
@@ -876,7 +918,7 @@ async function replicateRecurringTransactions(allTransactions) {
       brDate,
       tipoPlanilha,
       tx.category,
-      tx.desc,
+      nextDesc,
       valorOriginal,
       valorFinal,
       computeDiferenca(valorOriginal, valorFinal),
@@ -884,7 +926,7 @@ async function replicateRecurringTransactions(allTransactions) {
       tx.obs || '',
       tx.gastoFixo ? 'TRUE' : 'FALSE',
       '',
-      'TRUE',
+      nextRecorrencia,
       'TRUE',
       nowBr,
       nowBr,
@@ -1640,6 +1682,17 @@ function updateCreditCardFormState() {
   if (txRecurringRow) {
     txRecurringRow.classList.remove('hidden');
   }
+  if (txInstallmentRow) {
+    txInstallmentRow.classList.remove('hidden');
+  }
+  if (txInstallmentCountRow && txInstallmentCount) {
+    const showInstallmentCount = Boolean(txInstallment?.checked);
+    txInstallmentCountRow.classList.toggle('hidden', !showInstallmentCount);
+    txInstallmentCount.required = showInstallmentCount;
+    if (!showInstallmentCount) {
+      txInstallmentCount.value = '';
+    }
+  }
 
   txObs.required = false;
   if (!isEditing) {
@@ -1675,8 +1728,13 @@ function startEdit(tx) {
   if (txObsClearBtn) {
     txObsClearBtn.classList.toggle('hidden', !String(tx.obs || '').trim());
   }
+  const editInst = parseTxInstallmentSuffix(tx.desc);
   txFixed.checked = Boolean(tx.gastoFixo);
-  txRecurring.checked = Boolean(tx.recorrencia);
+  if (txInstallment && txInstallmentCount) {
+    txInstallment.checked = Boolean(editInst);
+    txInstallmentCount.value = editInst ? String(editInst.total) : '';
+  }
+  txRecurring.checked = editInst ? false : Boolean(tx.recorrencia);
   toggleFixedVisibility();
   updateCreditCardFormState();
   formTitle.textContent = 'Editar Lançamento';
@@ -1720,10 +1778,14 @@ async function saveTransaction(e) {
 
   const iso = txDate.value;
   const brDate = toBrDate(iso);
+  const rowIdx = Number(txRowIndex.value);
+  const existingTx = rowIdx ? transactions.find((t) => t.rowIndex === rowIdx) : null;
   const filteredMonth = typeof selectedPeriod !== 'undefined' && /^\d{4}-\d{2}$/.test(selectedPeriod)
     ? selectedPeriod
     : '';
-  const anoMes = filteredMonth || (iso ? iso.slice(0, 7) : '');
+  const anoMes = existingTx
+    ? (existingTx.anoMes || (iso ? iso.slice(0, 7) : ''))
+    : (filteredMonth || (iso ? iso.slice(0, 7) : ''));
   const mesReferencia = getMesReferenciaFromAnoMes(anoMes);
   const anoRef = getAnoFromAnoMes(anoMes);
   const tipoPlanilha = txType.value === 'Receita' ? 'Entrada' : 'Saída';
@@ -1731,8 +1793,6 @@ async function saveTransaction(e) {
   const createdAt = txRowIndex.dataset.createdAt || nowBr;
   const loggedEmail = localStorage.getItem(STORAGE_EMAIL_KEY) || '';
   const createdBy = txRowIndex.dataset.createdBy || (loggedEmail !== 'Conectado' ? loggedEmail : '');
-  const rowIdx = Number(txRowIndex.value);
-  const existingTx = rowIdx ? transactions.find((t) => t.rowIndex === rowIdx) : null;
   let status = existingTx ? existingTx.status : 'Pendente';
   let settled = isSettledStatus(status);
   const valOrig = existingTx && settled && existingTx.valOrig > 0 ? existingTx.valOrig : amountVal;
@@ -1766,27 +1826,168 @@ async function saveTransaction(e) {
   const gastoFixo = txFixed.checked ? 'TRUE' : 'FALSE';
   const recorrencia = txRecurring.checked ? 'TRUE' : 'FALSE';
 
-  const values = [[
-    uuid,
-    mesReferencia,
-    anoRef,
-    brDate,
-    tipoPlanilha,
-    categoryValue,
-    txDesc.value.trim(),
-    valOrig,
-    valFinal,
-    computeDiferenca(valOrig, valFinal),
-    status,
-    finalObs,
-    gastoFixo,
-    dataPagamento,
-    recorrencia,
-    'TRUE',
-    createdAt,
-    nowBr,
-    createdBy,
-  ]];
+  const isInstallmentMode = Boolean(txInstallment?.checked);
+  let totalInstallments = 1;
+  if (isInstallmentMode) {
+    totalInstallments = parseInt(txInstallmentCount?.value || '', 10);
+    if (!Number.isFinite(totalInstallments) || totalInstallments < 2 || totalInstallments > 120) {
+      setStatus('Informe uma quantidade de parcelas entre 2 e 120.');
+      return;
+    }
+  }
+
+  let rowsToInsert = [];
+  const existingSeriesUpdates = [];
+  let extraInstallmentRows = [];
+
+  if (existingTx && isInstallmentMode) {
+    const prevInst = parseTxInstallmentSuffix(existingTx.desc);
+    const inputInst = parseTxInstallmentSuffix(txDesc.value.trim());
+    const baseDesc = (inputInst ? inputInst.baseDesc : txDesc.value.trim()).replace(/\s*\(\d+\/\d+\)\s*$/, '').trim();
+    const prevBaseDesc = prevInst ? prevInst.baseDesc : baseDesc;
+    const currentNum = inputInst ? inputInst.current : (prevInst ? prevInst.current : 1);
+    const clampedCurrentNum = Math.min(currentNum, totalInstallments);
+    const editedDesc = `${baseDesc} (${clampedCurrentNum}/${totalInstallments})`;
+    const editedRecorrencia = clampedCurrentNum < totalInstallments ? 'TRUE' : 'FALSE';
+
+    rowsToInsert = [[
+      uuid,
+      mesReferencia,
+      anoRef,
+      brDate,
+      tipoPlanilha,
+      categoryValue,
+      editedDesc,
+      valOrig,
+      valFinal,
+      computeDiferenca(valOrig, valFinal),
+      status,
+      finalObs,
+      gastoFixo,
+      dataPagamento,
+      editedRecorrencia,
+      'TRUE',
+      createdAt,
+      nowBr,
+      createdBy,
+    ]];
+
+    const existingPeriods = new Set(
+      transactions.filter((t) => t.ativo && t.anoMes).map((t) => t.anoMes)
+    );
+    let curAnoMes = getNextAnoMes(anoMes);
+    for (let i = clampedCurrentNum + 1; i <= totalInstallments; i++) {
+      if (!existingPeriods.has(curAnoMes)) break;
+      const matchSib = transactions.find((t) => {
+        if (!t.ativo || t.rowIndex === existingTx.rowIndex || t.anoMes !== curAnoMes) return false;
+        if (t.type !== txType.value || t.category !== categoryValue) return false;
+        const sibInst = parseTxInstallmentSuffix(t.desc);
+        const sibBase = sibInst ? sibInst.baseDesc : t.desc;
+        return sibBase === prevBaseDesc || sibBase === baseDesc;
+      });
+      const curDesc = `${baseDesc} (${i}/${totalInstallments})`;
+      const curRec = i < totalInstallments ? 'TRUE' : 'FALSE';
+      if (matchSib) {
+        existingSeriesUpdates.push(
+          { range: `${SHEET_NAME}!G${matchSib.rowIndex}`, values: [[curDesc]] },
+          { range: `${SHEET_NAME}!O${matchSib.rowIndex}`, values: [[curRec]] },
+          { range: `${SHEET_NAME}!R${matchSib.rowIndex}`, values: [[nowBr]] }
+        );
+      } else {
+        const curBrDate = advanceBrDateWithPeriodOffset(brDate, anoMes, curAnoMes);
+        const curMesRef = getMesReferenciaFromAnoMes(curAnoMes);
+        const curAnoRef = getAnoFromAnoMes(curAnoMes);
+        const curUuid = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${i}`;
+        extraInstallmentRows.push([
+          curUuid,
+          curMesRef,
+          curAnoRef,
+          curBrDate,
+          tipoPlanilha,
+          categoryValue,
+          curDesc,
+          valOrig,
+          '',
+          computeDiferenca(valOrig, ''),
+          'Pendente',
+          finalObs,
+          gastoFixo,
+          '',
+          curRec,
+          'TRUE',
+          nowBr,
+          nowBr,
+          createdBy,
+        ]);
+      }
+      curAnoMes = getNextAnoMes(curAnoMes);
+    }
+  } else if (!existingTx && isInstallmentMode) {
+    const baseDesc = txDesc.value.trim().replace(/\s*\(\d+\/\d+\)\s*$/, '').trim();
+    const existingPeriods = new Set(
+      transactions.filter((t) => t.ativo && t.anoMes).map((t) => t.anoMes)
+    );
+    existingPeriods.add(anoMes);
+
+    let curAnoMes = anoMes;
+    for (let i = 1; i <= totalInstallments; i++) {
+      if (!existingPeriods.has(curAnoMes)) break;
+      const curBrDate = i === 1
+        ? brDate
+        : advanceBrDateWithPeriodOffset(brDate, anoMes, curAnoMes);
+      const curMesRef = getMesReferenciaFromAnoMes(curAnoMes);
+      const curAnoRef = getAnoFromAnoMes(curAnoMes);
+      const curUuid = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${i}`;
+      const curDesc = `${baseDesc} (${i}/${totalInstallments})`;
+      const curRecorrencia = i < totalInstallments ? 'TRUE' : 'FALSE';
+
+      rowsToInsert.push([
+        curUuid,
+        curMesRef,
+        curAnoRef,
+        curBrDate,
+        tipoPlanilha,
+        categoryValue,
+        curDesc,
+        valOrig,
+        valFinal,
+        computeDiferenca(valOrig, valFinal),
+        status,
+        finalObs,
+        gastoFixo,
+        dataPagamento,
+        curRecorrencia,
+        'TRUE',
+        nowBr,
+        nowBr,
+        createdBy,
+      ]);
+      curAnoMes = getNextAnoMes(curAnoMes);
+    }
+  } else {
+    rowsToInsert = [[
+      uuid,
+      mesReferencia,
+      anoRef,
+      brDate,
+      tipoPlanilha,
+      categoryValue,
+      txDesc.value.trim(),
+      valOrig,
+      valFinal,
+      computeDiferenca(valOrig, valFinal),
+      status,
+      finalObs,
+      gastoFixo,
+      dataPagamento,
+      recorrencia,
+      'TRUE',
+      createdAt,
+      nowBr,
+      createdBy,
+    ]];
+  }
+  const values = rowsToInsert;
 
   const submitBtn = txForm.querySelector('button[type="submit"]');
   if (submitBtn) {
@@ -1802,6 +2003,49 @@ async function saveTransaction(e) {
         `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
         { method: 'PUT', body: JSON.stringify({ values }) }
       );
+      if (existingSeriesUpdates.length > 0) {
+        await sheetsFetch(
+          `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              valueInputOption: 'USER_ENTERED',
+              data: existingSeriesUpdates,
+            }),
+          }
+        );
+      }
+      if (extraInstallmentRows.length > 0) {
+        const lastRow = transactions.length
+          ? Math.max(...transactions.map((t) => t.rowIndex))
+          : 2;
+        await sheetsFetch(
+          `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              requests: [
+                {
+                  insertDimension: {
+                    range: {
+                      sheetId: SHEET_GID,
+                      dimension: 'ROWS',
+                      startIndex: lastRow - 1,
+                      endIndex: lastRow - 1 + extraInstallmentRows.length,
+                    },
+                    inheritFromBefore: true,
+                  },
+                },
+              ],
+            }),
+          }
+        );
+        const extraRange = encodeURIComponent(`${SHEET_NAME}!A${lastRow}:S${lastRow + extraInstallmentRows.length - 1}`);
+        await sheetsFetch(
+          `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${extraRange}?valueInputOption=USER_ENTERED`,
+          { method: 'PUT', body: JSON.stringify({ values: extraInstallmentRows }) }
+        );
+      }
     } else {
       // Insere uma linha dentro da tabela (antes da última linha) para o Sheets expandir a tabela automaticamente
       const lastRow = transactions.length
@@ -1820,7 +2064,7 @@ async function saveTransaction(e) {
                     sheetId: SHEET_GID,
                     dimension: 'ROWS',
                     startIndex: lastRow - 1,
-                    endIndex: lastRow,
+                    endIndex: lastRow - 1 + rowsToInsert.length,
                   },
                   inheritFromBefore: true,
                 },
@@ -1830,7 +2074,8 @@ async function saveTransaction(e) {
         }
       );
 
-      const range = encodeURIComponent(`${SHEET_NAME}!A${lastRow}:S${lastRow}`);
+      const endRow = lastRow + rowsToInsert.length - 1;
+      const range = encodeURIComponent(`${SHEET_NAME}!A${lastRow}:S${endRow}`);
       await sheetsFetch(
         `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
         { method: 'PUT', body: JSON.stringify({ values }) }
@@ -3192,6 +3437,25 @@ txCategory.addEventListener('change', () => {
   if (isNew) txCategoryNew.focus();
 });
 txForm.addEventListener('submit', saveTransaction);
+if (txInstallment) {
+  txInstallment.addEventListener('change', () => {
+    if (txInstallment.checked && txRecurring) {
+      txRecurring.checked = false;
+    }
+    updateCreditCardFormState();
+    if (txInstallment.checked && txInstallmentCount) {
+      txInstallmentCount.focus();
+    }
+  });
+}
+if (txRecurring) {
+  txRecurring.addEventListener('change', () => {
+    if (txRecurring.checked && txInstallment?.checked) {
+      txInstallment.checked = false;
+      updateCreditCardFormState();
+    }
+  });
+}
 if (txObsClearBtn) {
   txObsClearBtn.addEventListener('click', () => {
     txObs.value = '';

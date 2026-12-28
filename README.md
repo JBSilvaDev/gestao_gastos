@@ -26,7 +26,7 @@
 - **Gastos Fixos e Recorrência Automática:**
   - Cadastre contas com valor previsto ou deixe o valor em aberto (`0` / em branco) para preencher apenas quando o boleto chegar.
   - Marque lançamentos como **Gastos Fixos** para preservar o valor previsto ao quitar (ou informar o valor real na quitação quando estiver zerado).
-  - Ative a **Recorrência Mensal** para que o sistema replique automaticamente os lançamentos frequentes no início de cada novo mês.
+  - Ative a **Recorrência Mensal** para que o sistema replique automaticamente os lançamentos frequentes no início de cada novo mês, ou marque **Parcelado** (informando a quantidade de parcelas) para gerar as parcelas `(1/N)` nos meses já existentes na planilha e continuar criando as próximas automaticamente na virada de cada mês até concluir.
 - **Ordenação por Cadastro:** Lançamentos ordenados dos cadastros mais recentes para os mais antigos.
 
 ### 💳 Quitação e Pagamentos
