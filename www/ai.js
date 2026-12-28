@@ -344,6 +344,24 @@ function buildSpreadsheetContext() {
       itensExtrato: getExtractSummary(t),
     }));
 
+  const receitasPendentes = activeTxs
+    .filter((t) => t.ativo && t.type === 'Receita' && !isSettled(t.status))
+    .map((t) => ({
+      rowIndex: t.rowIndex,
+      mesReferencia: t.mesReferencia || '',
+      ano: t.ano || '',
+      periodo: getAnoMes(t),
+      vencimento: t.date,
+      categoria: t.category,
+      descricao: t.desc,
+      valorOriginal: t.valOrig,
+      valorFinal: t.valFinal,
+      diferenca: calcAiDiferenca(t.valOrig, t.valFinal),
+      valor: t.amount,
+      status: t.status || 'Pendente',
+      obs: t.obs || '',
+    }));
+
   const dataAtual = typeof getLocalIsoDate === 'function'
     ? getLocalIsoDate()
     : new Date().toLocaleDateString('sv-SE');
@@ -370,13 +388,14 @@ function buildSpreadsheetContext() {
     categoriasExistentes: categories,
     resumoPorPeriodo,
     despesasPendentes,
+    receitasPendentes,
     lancamentos: compactTxs,
   };
 }
 
 function buildSystemPrompt(context) {
   return `Você é o assistente financeiro inteligente do app Gestão de Gastos.
-Você tem acesso 100% ao banco de dados (planilha Google Sheets) abaixo, considerando descrição, observação, períodos, status, gasto fixo, recorrência e anotações em geral.
+Você tem acesso 100% ao banco de dados (planilha Google Sheets) abaixo, considerando descrição, observação, períodos, status, fixo, recorrência e anotações em geral.
 
 CONTEXTO ATUAL DA PLANILHA (JSON):
 ${JSON.stringify(context)}
@@ -396,11 +415,11 @@ Responda SEMPRE em JSON válido (sem markdown \`\`\`json) com a seguinte estrutu
   "actions": [
     // Opcional: inclua apenas se o usuário pediu para inserir, alterar ou desativar algo.
     // Para INSERIR (para cartão novo com 1 ou vários itens de extrato, use "items": [{ "date": "DD/MM/YYYY", "desc": "...", "amount": 45.50, "recorrente": false, "qtdRecorrencia": 0 }]):
-    // { "type": "insert", "data": { "date": "DD/MM/YYYY", "anoMes": "YYYY-MM", "type": "Despesa" | "Receita", "category": "...", "desc": "...", "amount": 123.45, "status": "Pago" | "Recebido" | "Pendente", "obs": "...", "gastoFixo": false, "recorrencia": false, "isCreditCard": false, "items": [] } }
+    // { "type": "insert", "data": { "date": "DD/MM/YYYY", "anoMes": "YYYY-MM", "type": "Despesa" | "Receita", "category": "...", "desc": "...", "amount": 123.45, "status": "Pago" | "Recebido" | "Pendente", "obs": "...", "gastoFixo": false, "recorrencia": false, "parcelas": 0, "isCreditCard": false, "items": [] } }
     // Para SOMAR gasto ou ABATER entrada/pagamento antecipado em cartão de crédito existente (atualiza o total do item pai e cria item filho no extrato do cartão):
     // { "type": "add_to_existing", "rowIndex": 12, "addAmount": 45.50, "obsEntry": "Almoço", "date": "DD/MM/YYYY", "isEntry": false, "recorrente": false, "qtdRecorrencia": 0 } (use "isEntry": true quando for pagamento antecipado, estorno ou abatimento para reduzir o total da fatura; use "recorrente": true e "qtdRecorrencia": 0 para assinatura contínua, ou "qtdRecorrencia": N >= 2 para compra parcelada em N vezes)
-    // Para ALTERAR (use "paidAmount" ou "valFinal" para pagamento parcial/valor final pago diferente do original):
-    // { "type": "update", "rowIndex": 12, "data": { "date": "...", "anoMes": "YYYY-MM", "type": "...", "category": "...", "desc": "...", "amount": 123.45, "paidAmount": 0, "status": "...", "obs": "...", "gastoFixo": false, "recorrencia": false } }
+    // Para ALTERAR (use "paidAmount" ou "valFinal" para pagamento parcial/valor final pago diferente do original; use "parcelas": N >= 2 para converter/atualizar série parcelada e propagar alterações às parcelas seguintes; use "clearObs": true para limpar observações):
+    // { "type": "update", "rowIndex": 12, "data": { "date": "...", "anoMes": "YYYY-MM", "type": "...", "category": "...", "desc": "...", "amount": 123.45, "paidAmount": 0, "status": "...", "obs": "...", "clearObs": false, "gastoFixo": false, "recorrencia": false, "parcelas": 0 } }
     // Para DESATIVAR:
     // { "type": "deactivate", "rowIndex": 12 }
   ]
@@ -408,9 +427,14 @@ Responda SEMPRE em JSON válido (sem markdown \`\`\`json) com a seguinte estrutu
 
 REGRAS DA BASE DE DADOS ATUAL:
 - "lancamentos" contém os registros da janela de 15 meses (mês atual + 11 meses anteriores + até 3 meses futuros, além de eventuais pagamentos antecipados realizados dentro dessa janela).
+- "despesasPendentes" e "receitasPendentes" contêm todas as despesas e receitas ainda não resolvidas (incluindo meses anteriores fora da janela).
 - Saldo acumulado e pagamentos antecipados: o saldo do app é mantido na virada do mês ("saldoAtual" e "saldoAcumulado" em "resumoPorPeriodo"). Quando um débito com vencimento futuro ("periodo" futuro) é pago antes ("dataPagamento" / "periodoCaixa" no mês atual ou anterior), o valor já é descontado do saldo em "periodoCaixa" — use "periodoCaixa", "dataPagamento" e "valorRealizado" para explicar para onde foi o dinheiro.
 - "date" representa o **Vencimento** (para Despesa) ou data prevista de **Recebimento** (para Receita), no formato "DD/MM/YYYY".
 - "anoMes" ("YYYY-MM", opcional) define a competência ("Mes_Referencia" + "Ano"). Se o usuário pedir um lançamento para o mês atual/filtrado ("periodoSelecionado") mas com vencimento em outro mês (ex: conta de dezembro que vence em 05/01), informe "anoMes" do mês de competência e "date" com o vencimento; se não houver divergência, pode omitir "anoMes" (ou alinhar ao mês de "date").
+- Parcelamento sob demanda para lançamentos gerais (não cartão): quando o usuário pedir para registrar uma Despesa ou Receita parcelada em N vezes ("parcelas": N, de 2 a 120), use "parcelas": N em "insert" (com "amount" igual ao valor de UMA parcela). O sistema cria automaticamente as parcelas "(1/N)", "(2/N)"... apenas para os meses já existentes na planilha (gravando "recorrencia": true até N-1 e false na última), e as próximas serão criadas automaticamente na virada de cada mês.
+- Atualização de série parcelada em "update": ao enviar "parcelas": N (>= 2) em "update" (para converter um item existente em parcelado, alterar o valor/categoria/descrição/fixo ou mudar a quantidade de parcelas), o sistema atualiza o item selecionado para "(X/N)" e propaga automaticamente as alterações (Vencimento, Categoria, Descrição, Valor, Fixo, Recorrência e Observação) para todas as parcelas **seguintes** já existentes na planilha (sem alterar as anteriores), criando parcelas faltantes nos meses futuros já existentes se necessário.
+- Flag "gastoFixo" em Receitas e Despesas: além de Despesas, "gastoFixo": true também deve ser usado em **Receitas** quando "recorrencia": true ou "parcelas" >= 2 e o valor for fixo (ex.: salário, consignado), facilitando a quitação direta sem redigitar valor.
+- Gestão de Observações ("obs" e "clearObs"): múltiplas observações no mesmo item ficam separadas por " | ". Para limpar todas as observações anteriores de um lançamento, envie "clearObs": true (ou "obs": ""). Para editar ou excluir apenas uma observação específica da lista, envie em "obs" o texto atualizado mantendo apenas as observações que devem permanecer separadas por " | ".
 - Replicação e próximo mês de itens com vencimento deslocado: sempre que replicar ou projetar um lançamento existente para o próximo mês (ex: "lança essa conta pro mês que vem"), avance "anoMes" em +1 mês (virando o ano quando passar de Dezembro para Janeiro) E avance "date" (Vencimento) em +1 mês a partir do vencimento atual do item (ex: competência Dezembro/2026 com vencimento 05/01/2027 passa para competência Janeiro/2027 com vencimento 05/02/2027).
 - Valores em aberto ("amount": 0): o sistema PERMITE registrar lançamentos com valor 0 quando o usuário ainda não sabe o valor (ex: conta de água/luz fixa sem valor definido ou boleto futuro sem valor). Nunca diga que um item pendente com "valorOriginal": 0 custa "grátis" — trate como valor em aberto / a definir.
 - "diferenca" = "valorOriginal - valorFinal" (calculada automaticamente pelo sistema). Em pagamentos parciais de despesa (ex: "paguei 100 da conta de 300"), use "update" com "paidAmount": 100 e "status": "Pendente" (mantendo o valor original para abater o saldo). Se a conta estava com "valorOriginal": 0 e foi paga agora (ex: "paguei a luz, deu 120"), use "update" com "status": "Pago" e "amount": 120.
@@ -428,7 +452,7 @@ REGRAS PARA GASTOS E ABATIMENTOS NO CARTÃO DE CRÉDITO (EXCLUSIVO PARA CARTÃO 
 - PAGAMENTO ANTECIPADO / ABATIMENTO / ESTORNO NO CARTÃO: se o usuário informar que fez um pagamento antecipado, adiantamento, abatimento ou recebeu estorno em um cartão de crédito, NÃO crie uma nova linha na tabela principal ("insert"). Procure a fatura pendente do cartão em "despesasPendentes" e use "add_to_existing" com o "rowIndex" dela, "isEntry": true, "addAmount" com o valor pago/abatido, "date" (DD/MM/YYYY) e "obsEntry" descrevendo (ex: "Pagamento antecipado"). O sistema gravará como valor negativo no extrato e reduzirá o total da fatura automaticamente.
 
 Se o usuário apenas fizer uma pergunta, pedir uma explicação, tirar dúvidas ou solicitar sugestões/análises, retorne "actions": [] e formate o texto de "reply" em Markdown bem organizado (use títulos ###, negrito **...**, listas com - ou 1., e quebras de linha para facilitar a leitura).
-Entenda valores em reais (R$), se é entrada (Receita) ou saída (Despesa), escolha a categoria mais adequada dentre as existentes (ou crie uma coerente se não houver), preencha observações quando relevante, identifique se já foi pago ou está pendente, e se é gasto fixo ou recorrente.`;
+Entenda valores em reais (R$), se é entrada (Receita) ou saída (Despesa), escolha a categoria mais adequada dentre as existentes (ou crie uma coerente se não houver), preencha observações quando relevante, identifique se já foi pago ou está pendente, e se é valor fixo ou recorrente.`;
 }
 
 async function requestGeminiJson({ systemPrompt, contents, onProgress = () => {}, temperature = 0.2, abortSignal = null }) {
@@ -446,7 +470,7 @@ async function requestGeminiJson({ systemPrompt, contents, onProgress = () => {}
       if (abortSignal?.aborted) throw createAiCancelledError();
       attempt += 1;
       const apiKey = apiKeys[kIdx];
-      const stepMsg = `${model.label} • tentativa ${attempt}/${totalAttempts}`;
+      const stepMsg = `${model.label} • ${attempt}/${totalAttempts}`;
       onProgress(stepMsg);
 
       const controller = new AbortController();
@@ -662,27 +686,84 @@ async function executeAiActions(actions) {
         ? parsedItems
         : (hasCardItems ? [{ date: brDate, desc: String(d.obs).trim(), amount: amountNum }] : []);
 
-      const row = [
-        uuid,
-        mesReferencia,
-        anoRef,
-        brDate,
-        tipoSheet,
-        d.category || tipoSheet,
-        d.desc || d.category || 'Lançamento IA',
-        valOrig,
-        valFinal,
-        calcAiDiferenca(valOrig, valFinal),
-        status,
-        hasCardItems ? '' : (d.obs || ''),
-        d.gastoFixo ? 'TRUE' : 'FALSE',
-        dataPag,
-        d.recorrencia ? 'TRUE' : 'FALSE',
-        'TRUE',
-        nowBr,
-        nowBr,
-        createdBy,
-      ];
+      const rawParcelas = parseInt(d.parcelas ?? d.qtdRecorrencia ?? 0, 10);
+      const totalInstallments = !hasCardItems && Number.isFinite(rawParcelas) && rawParcelas >= 2
+        ? Math.min(rawParcelas, 120)
+        : 1;
+
+      let rowsToInsert = [];
+      if (totalInstallments >= 2) {
+        const rawBaseDesc = String(d.desc || d.category || 'Lançamento IA')
+          .replace(/\s*\(\d+\/\d+\)\s*$/, '')
+          .trim();
+        const existingPeriods = new Set(
+          transactions.filter((t) => t.ativo && t.anoMes).map((t) => t.anoMes)
+        );
+        existingPeriods.add(anoMes);
+
+        let curAnoMes = anoMes;
+        for (let i = 1; i <= totalInstallments; i++) {
+          if (!existingPeriods.has(curAnoMes)) break;
+          const curBrDate = i === 1
+            ? brDate
+            : (typeof advanceBrDateWithPeriodOffset === 'function'
+              ? advanceBrDateWithPeriodOffset(brDate, anoMes, curAnoMes)
+              : brDate);
+          const curMesRef = typeof getMesReferenciaFromAnoMes === 'function' ? getMesReferenciaFromAnoMes(curAnoMes) : '';
+          const curAnoRef = typeof getAnoFromAnoMes === 'function' ? getAnoFromAnoMes(curAnoMes) : '';
+          const curUuid = i === 1
+            ? uuid
+            : (crypto.randomUUID ? crypto.randomUUID() : `ai-${Date.now()}-${i}`);
+          const curDesc = `${rawBaseDesc} (${i}/${totalInstallments})`;
+          const curRecorrencia = i < totalInstallments ? 'TRUE' : 'FALSE';
+
+          rowsToInsert.push([
+            curUuid,
+            curMesRef,
+            curAnoRef,
+            curBrDate,
+            tipoSheet,
+            d.category || tipoSheet,
+            curDesc,
+            valOrig,
+            valFinal,
+            calcAiDiferenca(valOrig, valFinal),
+            status,
+            d.obs || '',
+            d.gastoFixo ? 'TRUE' : 'FALSE',
+            dataPag,
+            curRecorrencia,
+            'TRUE',
+            nowBr,
+            nowBr,
+            createdBy,
+          ]);
+          curAnoMes = typeof getNextAnoMes === 'function' ? getNextAnoMes(curAnoMes) : '';
+          if (!curAnoMes) break;
+        }
+      } else {
+        rowsToInsert = [[
+          uuid,
+          mesReferencia,
+          anoRef,
+          brDate,
+          tipoSheet,
+          d.category || tipoSheet,
+          d.desc || d.category || 'Lançamento IA',
+          valOrig,
+          valFinal,
+          calcAiDiferenca(valOrig, valFinal),
+          status,
+          hasCardItems ? '' : (d.obs || ''),
+          d.gastoFixo ? 'TRUE' : 'FALSE',
+          dataPag,
+          d.recorrencia ? 'TRUE' : 'FALSE',
+          'TRUE',
+          nowBr,
+          nowBr,
+          createdBy,
+        ]];
+      }
 
       const hasDataRows = nextInsertRow >= 2;
       const targetRow = hasDataRows ? nextInsertRow : 2;
@@ -700,7 +781,7 @@ async function executeAiActions(actions) {
                       sheetId: SHEET_GID,
                       dimension: 'ROWS',
                       startIndex: targetRow - 1,
-                      endIndex: targetRow,
+                      endIndex: targetRow - 1 + rowsToInsert.length,
                     },
                     inheritFromBefore: true,
                   },
@@ -711,10 +792,11 @@ async function executeAiActions(actions) {
         );
       }
 
-      const range = encodeURIComponent(`${SHEET_NAME}!A${targetRow}:S${targetRow}`);
+      const endInsertRow = targetRow + rowsToInsert.length - 1;
+      const range = encodeURIComponent(`${SHEET_NAME}!A${targetRow}:S${endInsertRow}`);
       await sheetsFetch(
         `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueInputOption=USER_ENTERED`,
-        { method: 'PUT', body: JSON.stringify({ values: [row] }) }
+        { method: 'PUT', body: JSON.stringify({ values: rowsToInsert }) }
       );
       if (cardItemsToCreate.length > 0) {
         const insertedTxObj = {
@@ -778,8 +860,12 @@ async function executeAiActions(actions) {
           }
         }
       }
-      nextInsertRow = targetRow + 1;
-      logs.push(`Inserido: ${d.desc || d.category || 'Lançamento IA'} (R$ ${amountNum.toFixed(2)})`);
+      nextInsertRow = targetRow + rowsToInsert.length;
+      logs.push(
+        rowsToInsert.length > 1
+          ? `Inserido parcelado (${rowsToInsert.length}/${totalInstallments} meses existentes): ${d.desc || d.category || 'Lançamento IA'} (R$ ${amountNum.toFixed(2)})`
+          : `Inserido: ${d.desc || d.category || 'Lançamento IA'} (R$ ${amountNum.toFixed(2)})`
+      );
     } else if (action.type === 'update' && action.rowIndex && action.data) {
       const existing = transactions.find((t) => t.rowIndex === Number(action.rowIndex));
       if (!existing) continue;
@@ -796,6 +882,7 @@ async function executeAiActions(actions) {
       const tipoSheet = tipoRaw.toLowerCase().startsWith('receit') || tipoRaw.toLowerCase().startsWith('entrad')
         ? 'Entrada'
         : 'Saída';
+      const normalizedType = tipoSheet === 'Entrada' ? 'Receita' : 'Despesa';
       const hasPaidInput = d.paidAmount !== undefined || d.valFinal !== undefined;
       const paidDelta = d.paidAmount !== undefined
         ? parseAiAmount(d.paidAmount)
@@ -808,7 +895,7 @@ async function executeAiActions(actions) {
         : amountNum;
       let valFinal = '';
       let dataPag = '';
-      let finalObs = d.obs ?? existing.obs;
+      let finalObs = d.clearObs === true ? (d.obs ? String(d.obs) : '') : (d.obs ?? existing.obs);
 
       if (hasPaidInput && !isSettledStatus && tipoSheet === 'Saída' && valOrig > 0) {
         const prevPaid = existing.valFinal > 0 ? existing.valFinal : 0;
@@ -836,12 +923,105 @@ async function executeAiActions(actions) {
         dataPag = existing.dataPagamento || brDate;
       }
 
+      const rawParcelas = parseInt(d.parcelas ?? d.qtdRecorrencia ?? 0, 10);
+      const totalInstallments = Number.isFinite(rawParcelas) && rawParcelas >= 2
+        ? Math.min(rawParcelas, 120)
+        : 0;
+      const nextCategory = d.category ?? existing.category;
+      const nextFixoBool = Boolean(d.gastoFixo ?? existing.gastoFixo);
+      const nextFixoStr = nextFixoBool ? 'TRUE' : 'FALSE';
+      let finalDesc = d.desc ?? existing.desc;
+      let finalRecStr = (d.recorrencia ?? existing.recorrencia) ? 'TRUE' : 'FALSE';
+      const existingSeriesUpdates = [];
+      const extraInstallmentRows = [];
+
+      if (totalInstallments >= 2 && typeof parseTxInstallmentSuffix === 'function') {
+        const prevInst = parseTxInstallmentSuffix(existing.desc);
+        const inputInst = parseTxInstallmentSuffix(finalDesc);
+        const baseDesc = (inputInst ? inputInst.baseDesc : String(finalDesc || ''))
+          .replace(/\s*\(\d+\/\d+\)\s*$/, '')
+          .trim();
+        const prevBaseDesc = prevInst ? prevInst.baseDesc : baseDesc;
+        const currentNum = inputInst ? inputInst.current : (prevInst ? prevInst.current : 1);
+        const clampedCurrentNum = Math.min(currentNum, totalInstallments);
+        finalDesc = `${baseDesc} (${clampedCurrentNum}/${totalInstallments})`;
+        finalRecStr = clampedCurrentNum < totalInstallments ? 'TRUE' : 'FALSE';
+
+        const existingPeriods = new Set(
+          transactions.filter((t) => t.ativo && t.anoMes).map((t) => t.anoMes)
+        );
+        let curAnoMes = typeof getNextAnoMes === 'function' ? getNextAnoMes(anoMes) : '';
+        for (let i = clampedCurrentNum + 1; i <= totalInstallments; i++) {
+          if (!curAnoMes || !existingPeriods.has(curAnoMes)) break;
+          const matchSib = transactions.find((t) => {
+            if (!t.ativo || t.rowIndex === existing.rowIndex || t.anoMes !== curAnoMes) return false;
+            if (t.type !== normalizedType) return false;
+            if (t.category !== existing.category && t.category !== nextCategory) return false;
+            const sibInst = parseTxInstallmentSuffix(t.desc);
+            const sibBase = sibInst ? sibInst.baseDesc : t.desc;
+            return sibBase === prevBaseDesc || sibBase === baseDesc;
+          });
+          const curBrDate = typeof advanceBrDateWithPeriodOffset === 'function'
+            ? advanceBrDateWithPeriodOffset(brDate, anoMes, curAnoMes)
+            : brDate;
+          const curDesc = `${baseDesc} (${i}/${totalInstallments})`;
+          const curRec = i < totalInstallments ? 'TRUE' : 'FALSE';
+          if (matchSib) {
+            const sibSettled = ['pago', 'recebido'].includes(String(matchSib.status || '').trim().toLowerCase());
+            const sibValFinal = sibSettled
+              ? (matchSib.valFinal > 0 ? matchSib.valFinal : valOrig)
+              : (matchSib.valFinal > 0 ? matchSib.valFinal : '');
+            const sibUpdates = [
+              { range: `${SHEET_NAME}!D${matchSib.rowIndex}`, values: [[curBrDate]] },
+              { range: `${SHEET_NAME}!F${matchSib.rowIndex}`, values: [[nextCategory]] },
+              { range: `${SHEET_NAME}!G${matchSib.rowIndex}`, values: [[curDesc]] },
+              { range: `${SHEET_NAME}!H${matchSib.rowIndex}`, values: [[valOrig]] },
+              { range: `${SHEET_NAME}!J${matchSib.rowIndex}`, values: [[calcAiDiferenca(valOrig, sibValFinal)]] },
+              { range: `${SHEET_NAME}!M${matchSib.rowIndex}`, values: [[nextFixoStr]] },
+              { range: `${SHEET_NAME}!O${matchSib.rowIndex}`, values: [[curRec]] },
+              { range: `${SHEET_NAME}!R${matchSib.rowIndex}`, values: [[nowBr]] },
+            ];
+            if (d.clearObs === true || d.obs !== undefined) {
+              sibUpdates.push({ range: `${SHEET_NAME}!L${matchSib.rowIndex}`, values: [[finalObs]] });
+            }
+            existingSeriesUpdates.push(...sibUpdates);
+          } else {
+            const curMesRef = typeof getMesReferenciaFromAnoMes === 'function' ? getMesReferenciaFromAnoMes(curAnoMes) : '';
+            const curAnoRef = typeof getAnoFromAnoMes === 'function' ? getAnoFromAnoMes(curAnoMes) : '';
+            const curUuid = crypto.randomUUID ? crypto.randomUUID() : `ai-${Date.now()}-${i}`;
+            extraInstallmentRows.push([
+              curUuid,
+              curMesRef,
+              curAnoRef,
+              curBrDate,
+              tipoSheet,
+              nextCategory,
+              curDesc,
+              valOrig,
+              '',
+              calcAiDiferenca(valOrig, ''),
+              'Pendente',
+              finalObs,
+              nextFixoStr,
+              '',
+              curRec,
+              'TRUE',
+              nowBr,
+              nowBr,
+              createdBy,
+            ]);
+          }
+          curAnoMes = getNextAnoMes(curAnoMes);
+        }
+      }
+
       const diferenca = calcAiDiferenca(valOrig, valFinal);
       const updates = [
         { range: `${SHEET_NAME}!B${existing.rowIndex}:D${existing.rowIndex}`, values: [[mesReferencia, anoRef, brDate]] },
-        { range: `${SHEET_NAME}!E${existing.rowIndex}:J${existing.rowIndex}`, values: [[tipoSheet, d.category ?? existing.category, d.desc ?? existing.desc, valOrig, valFinal, diferenca]] },
-        { range: `${SHEET_NAME}!K${existing.rowIndex}:O${existing.rowIndex}`, values: [[status, finalObs, (d.gastoFixo ?? existing.gastoFixo) ? 'TRUE' : 'FALSE', dataPag, (d.recorrencia ?? existing.recorrencia) ? 'TRUE' : 'FALSE']] },
+        { range: `${SHEET_NAME}!E${existing.rowIndex}:J${existing.rowIndex}`, values: [[tipoSheet, nextCategory, finalDesc, valOrig, valFinal, diferenca]] },
+        { range: `${SHEET_NAME}!K${existing.rowIndex}:O${existing.rowIndex}`, values: [[status, finalObs, nextFixoStr, dataPag, finalRecStr]] },
         { range: `${SHEET_NAME}!R${existing.rowIndex}`, values: [[nowBr]] },
+        ...existingSeriesUpdates,
       ];
 
       await sheetsFetch(
@@ -851,7 +1031,42 @@ async function executeAiActions(actions) {
           body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data: updates }),
         }
       );
-      logs.push(`Atualizado linha ${existing.rowIndex}: ${d.desc ?? existing.desc}`);
+
+      if (extraInstallmentRows.length > 0) {
+        const hasDataRows = nextInsertRow >= 2;
+        const targetExtraRow = hasDataRows ? nextInsertRow : 2;
+        if (hasDataRows) {
+          await sheetsFetch(
+            `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
+            {
+              method: 'POST',
+              body: JSON.stringify({
+                requests: [
+                  {
+                    insertDimension: {
+                      range: {
+                        sheetId: SHEET_GID,
+                        dimension: 'ROWS',
+                        startIndex: targetExtraRow - 1,
+                        endIndex: targetExtraRow - 1 + extraInstallmentRows.length,
+                      },
+                      inheritFromBefore: true,
+                    },
+                  },
+                ],
+              }),
+            }
+          );
+        }
+        const extraRange = encodeURIComponent(`${SHEET_NAME}!A${targetExtraRow}:S${targetExtraRow + extraInstallmentRows.length - 1}`);
+        await sheetsFetch(
+          `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${extraRange}?valueInputOption=USER_ENTERED`,
+          { method: 'PUT', body: JSON.stringify({ values: extraInstallmentRows }) }
+        );
+        nextInsertRow = targetExtraRow + extraInstallmentRows.length;
+      }
+
+      logs.push(`Atualizado linha ${existing.rowIndex}: ${finalDesc}`);
     } else if (action.type === 'add_to_existing_batch' && action.rowIndex) {
       const existing = transactions.find((t) => t.rowIndex === Number(action.rowIndex));
       if (!existing) continue;
@@ -882,15 +1097,17 @@ async function executeAiActions(actions) {
       const newAmount = Math.max(0, Number((baseVal + totalAdd).toFixed(2)));
 
       const isCardParent = Boolean(
-        existing.uuid &&
         typeof addCardExtractItemsBatch === 'function' &&
         (
           (typeof isCreditCardCategory === 'function' && isCreditCardCategory(existing.category)) ||
-          (typeof cardItemsByParentUuid === 'object' && cardItemsByParentUuid && Array.isArray(cardItemsByParentUuid[existing.uuid]) && cardItemsByParentUuid[existing.uuid].length > 0)
+          (existing.uuid && typeof cardItemsByParentUuid === 'object' && cardItemsByParentUuid && Array.isArray(cardItemsByParentUuid[existing.uuid]) && cardItemsByParentUuid[existing.uuid].length > 0)
         )
       );
 
       if (isCardParent) {
+        if (!existing.uuid && typeof ensureTransactionUuid === 'function') {
+          await ensureTransactionUuid(existing);
+        }
         const existingItems = (existing.uuid && cardItemsByParentUuid[existing.uuid]) || [];
         const cardFechamento = existingItems.find((i) => i.fechamento > 0)?.fechamento
           || (Array.isArray(cardExtractItems) ? cardExtractItems.find((i) => {
