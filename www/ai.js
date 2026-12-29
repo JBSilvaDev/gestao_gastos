@@ -22,6 +22,31 @@ const AI_MODELS = [
   { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', role: 'Categorização e Parsing Estruturado' },
 ];
 
+const AI_PREFERRED_MODEL_STORAGE_KEY = 'gg_ai_preferred_model_id';
+let lastSuccessfulModelId = (() => {
+  try {
+    return localStorage.getItem(AI_PREFERRED_MODEL_STORAGE_KEY) || '';
+  } catch (_) {
+    return '';
+  }
+})();
+let lastSuccessfulApiKey = '';
+
+function getOrderedAiModels() {
+  const startIdx = AI_MODELS.findIndex((m) => m.id === lastSuccessfulModelId);
+  if (startIdx <= 0) return [...AI_MODELS];
+  return [...AI_MODELS.slice(startIdx), ...AI_MODELS.slice(0, startIdx)];
+}
+
+function getOrderedApiKeys(apiKeys) {
+  if (!Array.isArray(apiKeys) || apiKeys.length <= 1 || !lastSuccessfulApiKey) {
+    return Array.isArray(apiKeys) ? [...apiKeys] : [];
+  }
+  const startIdx = apiKeys.indexOf(lastSuccessfulApiKey);
+  if (startIdx <= 0) return [...apiKeys];
+  return [...apiKeys.slice(startIdx), ...apiKeys.slice(0, startIdx)];
+}
+
 const AI_CHAT_STORAGE_PREFIX = 'gg_ai_chat_v1';
 const AI_MAX_STORED_DISPLAY_MSGS = 100;
 const AI_CONTEXT_HISTORY_LIMIT = 5;
@@ -462,14 +487,16 @@ async function requestGeminiJson({ systemPrompt, contents, onProgress = () => {}
   if (abortSignal?.aborted) throw createAiCancelledError();
   const errors = [];
 
-  const totalAttempts = AI_MODELS.length * apiKeys.length;
+  const orderedModels = getOrderedAiModels();
+  const orderedApiKeys = getOrderedApiKeys(apiKeys);
+  const totalAttempts = orderedModels.length * orderedApiKeys.length;
   let attempt = 0;
 
-  for (const model of AI_MODELS) {
-    for (let kIdx = 0; kIdx < apiKeys.length; kIdx++) {
+  for (const model of orderedModels) {
+    for (let kIdx = 0; kIdx < orderedApiKeys.length; kIdx++) {
       if (abortSignal?.aborted) throw createAiCancelledError();
       attempt += 1;
-      const apiKey = apiKeys[kIdx];
+      const apiKey = orderedApiKeys[kIdx];
       const stepMsg = `${model.label} • ${attempt}/${totalAttempts}`;
       onProgress(stepMsg);
 
@@ -522,6 +549,11 @@ async function requestGeminiJson({ systemPrompt, contents, onProgress = () => {}
 
         const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
         const parsed = JSON.parse(cleaned);
+        lastSuccessfulModelId = model.id;
+        lastSuccessfulApiKey = apiKey;
+        try {
+          localStorage.setItem(AI_PREFERRED_MODEL_STORAGE_KEY, model.id);
+        } catch (_) {}
         console.log(`[AI] Sucesso com ${model.label}!`, parsed);
         return { parsed, modelUsed: model.label };
       } catch (err) {
