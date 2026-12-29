@@ -1,4 +1,4 @@
-package com.gestaogastos.app;
+package com.inteligenciadebolso.app;
 
 import android.Manifest;
 import android.content.Intent;

@@ -419,7 +419,7 @@ function buildSpreadsheetContext() {
 }
 
 function buildSystemPrompt(context) {
-  return `Você é o assistente financeiro inteligente do app Gestão de Gastos.
+  return `Você é o assistente financeiro inteligente do app Inteligência de Bolso.
 Você tem acesso 100% ao banco de dados (planilha Google Sheets) abaixo, considerando descrição, observação, períodos, status, fixo, recorrência e anotações em geral.
 
 CONTEXTO ATUAL DA PLANILHA (JSON):
@@ -1725,7 +1725,7 @@ async function notifyActionFinished(actionText) {
   try {
     if (window.Capacitor?.Plugins?.LocalNotifications) {
       await window.Capacitor.Plugins.LocalNotifications.schedule({
-        notifications: [{ id: Math.floor(Date.now() % 100000), title: 'Gestão de Gastos', body: actionText }]
+        notifications: [{ id: Math.floor(Date.now() % 100000), title: 'Inteligência de Bolso', body: actionText }]
       });
       return;
     }
@@ -1734,7 +1734,7 @@ async function notifyActionFinished(actionText) {
         await Notification.requestPermission();
       }
       if (Notification.permission === 'granted') {
-        new Notification('Gestão de Gastos', { body: actionText });
+        new Notification('Inteligência de Bolso', { body: actionText });
       }
     }
   } catch (err) {

@@ -8,10 +8,10 @@ def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
-    namespace = "com.gestaogastos.app"
+    namespace = "com.inteligenciadebolso.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.gestaogastos.app"
+        applicationId "com.inteligenciadebolso.app"
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode System.getenv("VERSION_CODE") ? Integer.parseInt(System.getenv("VERSION_CODE")) : 1
         versionName System.getenv("VERSION_NAME") ?: "1.0.0"

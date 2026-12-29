@@ -1,4 +1,4 @@
-const GOOGLE_CLIENT_ID = '624418514831-6qnj6tr42vb7dvom3ik7n0kc87gua220.apps.googleusercontent.com';
+const GOOGLE_CLIENT_ID = '790664424495-f0kjnrm67mfa4c9r6k3c1ta00dckfg86.apps.googleusercontent.com';
 const GOOGLE_SCOPES = 'https://www.googleapis.com/auth/spreadsheets https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile';
 const DEFAULT_SPREADSHEET_ID = '15W20bARXrzi-pmdkGk5TTFyZbceGfHdBZibFfptjh8w';
 const STORAGE_SPREADSHEET_ID_KEY = 'gg_spreadsheet_id';
@@ -3820,10 +3820,10 @@ function getBiometricPlugin() {
 
 async function promptBiometricAuth(plugin) {
   const options = {
-    reason: 'Desbloqueie para acessar o Gestão de Gastos',
+    reason: 'Desbloqueie para acessar o Inteligência de Bolso',
     cancelTitle: 'Cancelar',
     allowDeviceCredential: true,
-    androidTitle: 'Gestão de Gastos',
+    androidTitle: 'Inteligência de Bolso',
     androidSubtitle: 'Confirme sua digital para continuar',
   };
   if (typeof plugin.internalAuthenticate === 'function') {

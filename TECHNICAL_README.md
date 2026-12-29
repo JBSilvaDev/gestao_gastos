@@ -1,4 +1,4 @@
-# Documentação Técnica — Gestão de Gastos
+# Documentação Técnica — Inteligência de Bolso
 
 Aplicativo mobile de gestão de gastos desenvolvido com **Capacitor** (`@capacitor/core` e `@capacitor/android` v9.2.0, `@aparajita/capacitor-biometric-auth` v10.0.0, `@capgo/capacitor-social-login` v7.5.0), HTML5, JavaScript (ES6+), CSS3 e **Chart.js** no frontend, integrado com a **API v4 do Google Sheets** como banco de dados em nuvem.
 
@@ -39,8 +39,8 @@ flowchart TD
   - `www/styles.css`: estilos de UI, tema claro (`:root`) e escuro (`[data-theme="dark"]`) com tokens semânticos de contraste, cards de insights, menu do usuário, botões, modais e componentes responsivos.
   - `www/icon.svg`: ícone vetorial base utilizado como favicon web e como origem na geração dos ícones Android no CI.
 - `android/`: projeto nativo Android gerado e sincronizado pelo Capacitor.
-- `capacitor.config.json`: configurações do Capacitor (`appId: com.gestaogastos.app`, `appName: Gestão de Gastos`).
-- `.github/workflows/build-apk.yml`: pipeline CI/CD de build e assinatura do APK Release Android via GitHub Actions, com geração de ícones, upload em Artifacts e publicação automática na aba **Releases** (`gestao-gastos.apk`).
+- `capacitor.config.json`: configurações do Capacitor (`appId: com.inteligenciadebolso.app`, `appName: Inteligência de Bolso`).
+- `.github/workflows/build-apk.yml`: pipeline CI/CD de build e assinatura do APK Release Android via GitHub Actions, com geração de ícones, upload em Artifacts e publicação automática na aba **Releases** (`inteligencia-de-bolso.apk`).
 - `EXTRAS_MD/`: guias auxiliares de infraestrutura:
   - `GOOGLE_CLOUD_OAUTH.md`: guia de configuração do projeto Google Cloud Console e escopos OAuth.
   - `KEYSTORE_GUIDE.md`: guia para geração e assinatura de Keystore Android para distribuição.
@@ -204,7 +204,7 @@ Ao importar o template `.xlsx` e convertê-lo para Google Sheets, alguns tipos/c
 - `WebChromeClient.onPermissionRequest`: concessão nativa de `RESOURCE_AUDIO_CAPTURE` no `MainActivity.java` quando `RECORD_AUDIO` está autorizado.
 
 ### Testes Unitários e Instrumentados
-- Pacote de testes atualizado para `com.gestaogastos.app`:
+- Pacote de testes atualizado para `com.inteligenciadebolso.app`:
   - `ExampleUnitTest.java`: testes locais de unidade.
   - `ExampleInstrumentedTest.java`: testes instrumentados validando o `applicationId` da aplicação.
 
@@ -244,7 +244,7 @@ O workflow `.github/workflows/build-apk.yml` é acionado automaticamente em `pus
 6. Executa `npx cap sync android`.
 7. Resolve a versão a partir do `package.json` (atual: `1.1.1`) definindo `VERSION_NAME`, `VERSION_CODE` (`${{ github.run_number }}`) e `RELEASE_TAG` (`v${APP_VERSION}`).
 8. Decodifica o secret `ANDROID_KEYSTORE_BASE64` em `android/app/release.keystore` e executa `./gradlew assembleRelease` (`minifyEnabled true`, `proguard-android-optimize.txt`) usando os secrets `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`.
-9. Copia `app-release.apk` para `release-apk/gestao-gastos.apk`, publica o artifact (`gestao-gastos-debug-apk`) e cria/atualiza a release no GitHub via `softprops/action-gh-release@v3`.
+9. Copia `app-release.apk` para `release-apk/inteligencia-de-bolso.apk`, publica o artifact (`inteligencia-de-bolso-debug-apk`) e cria/atualiza a release no GitHub via `softprops/action-gh-release@v3`.
 
 ### Como atualizar a versão do app
 - **Builds via GitHub Actions:** altere apenas o campo `"version"` em `package.json` (ex: `"1.1.2"`). O workflow atualiza automaticamente o `versionName`, incrementa o `versionCode` pelo `github.run_number` (permitindo instalar atualizações por cima da versão anterior no Android) e cria a tag `v<version>` no GitHub Releases.

@@ -1,4 +1,4 @@
-package com.gestaogastos.app;
+package com.inteligenciadebolso.app;
 
 import static org.junit.Assert.*;
 
@@ -21,6 +21,6 @@ public class ExampleInstrumentedTest {
         // Context of the app under test.
         Context appContext = InstrumentationRegistry.getInstrumentation().getTargetContext();
 
-        assertEquals("com.gestaogastos.app", appContext.getPackageName());
+        assertEquals("com.inteligenciadebolso.app", appContext.getPackageName());
     }
 }

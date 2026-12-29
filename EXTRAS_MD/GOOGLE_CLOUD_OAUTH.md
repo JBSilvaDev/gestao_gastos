@@ -1,6 +1,6 @@
 # Guia de Configuração: Google Cloud OAuth (Login Google + Google Sheets)
 
-Este guia descreve os passos para configurar o **Google Cloud Console** para autenticar usuários com **Login com Google** e validar o acesso a planilhas (**Google Sheets API**) no aplicativo Android **Gestão de Gastos** (`com.gestaogastos.app`).
+Este guia descreve os passos para configurar o **Google Cloud Console** para autenticar usuários com **Login com Google** e validar o acesso a planilhas (**Google Sheets API**) no aplicativo Android **Inteligência de Bolso** (`com.inteligenciadebolso.app`).
 
 ---
 
@@ -23,8 +23,10 @@ No menu lateral, vá em **APIs e Serviços > Biblioteca** e ative:
 
 No menu lateral, acesse **Google Auth Platform** (ou **APIs e Serviços > Tela de permissão OAuth**):
 
+
+
 1. **Branding (Marca):**
-   - Preencha o **Nome do app** (`Gestão de Gastos`), o **E-mail de suporte do usuário** e os **Dados de contato do desenvolvedor**.
+   - Preencha o **Nome do app** (`Inteligência de Bolso`), o **E-mail de suporte do usuário** e os **Dados de contato do desenvolvedor**.
    - Para habilitar o botão **Publicar app** na aba **Público-alvo**, preencha também os 3 links de **Domínio do app** (**Página inicial do aplicativo**, **Link da Política de Privacidade** e **Link dos Termos de Serviço**) e adicione o domínio correspondente (ex: `github.com`) em **Domínios autorizados**.
    - Salve antes de avançar.
 2. **Público-alvo (Audience):**
@@ -41,7 +43,7 @@ No menu lateral, acesse **Google Auth Platform** (ou **APIs e Serviços > Tela d
 Para o Google reconhecer que o APK foi assinado por você, extraia a impressão digital **SHA-1** da keystore criada conforme o [KEYSTORE_GUIDE.md](./KEYSTORE_GUIDE.md):
 
 ```powershell
-keytool -list -v -keystore "C:\Users\SEU_USUARIO\gestao-gastos.jks"
+keytool -list -v -keystore "C:\Users\SEU_USUARIO\inteligencia-de-bolso.jks"
 ```
 
 1. Digite a senha da keystore quando solicitado.
@@ -58,14 +60,14 @@ No menu lateral, acesse **Google Auth Platform > Clientes** (ou **APIs e Serviç
 
 ### A) Cliente Android (obrigatório para o app)
 1. **Tipo de aplicativo:** `Android`
-2. **Nome do pacote:** `com.gestaogastos.app`
+2. **Nome do pacote:** `com.inteligenciadebolso.app`
 3. **Impressão digital do certificado SHA-1:** **cole aqui o código `SHA1` copiado no Passo 4**.
 4. Clique em **Criar**.
 
 ### B) Cliente Web (se o plugin Capacitor exigir `serverClientId` / `webClientId` ou uso no navegador)
 1. Sem apagar o cliente Android, crie um **novo ID do cliente OAuth**.
 2. **Tipo de aplicativo:** `Aplicativo da Web`.
-3. **Nome:** `Gestao de gastos` (ou `Gestão de Gastos Web`).
+3. **Nome:** `Inteligência de Bolso` (ou `Inteligência de Bolso Web`).
 4. **Origens JavaScript autorizadas:**
    - Se for usar **apenas** como `serverClientId` no Android, pode deixar em branco.
    - Se for testar o login **no navegador** (ex: `localhost` ou Live Server), adicione a URL local (ex: `http://localhost` ou `http://127.0.0.1:5500`).

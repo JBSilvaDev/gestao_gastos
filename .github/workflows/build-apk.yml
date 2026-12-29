@@ -75,28 +75,28 @@ jobs:
       - name: Prepare APK for Release
         run: |
           mkdir -p release-apk
-          cp android/app/build/outputs/apk/release/app-release.apk release-apk/gestao-gastos.apk
+          cp android/app/build/outputs/apk/release/app-release.apk release-apk/inteligencia-de-bolso.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: gestao-gastos-debug-apk
-          path: release-apk/gestao-gastos.apk
+          name: inteligencia-de-bolso-debug-apk
+          path: release-apk/inteligencia-de-bolso.apk
 
       - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          name: "Gestão de Gastos ${{ env.RELEASE_TAG }} - APK Android"
+          name: "Inteligência de Bolso ${{ env.RELEASE_TAG }} - APK Android"
           make_latest: true
           draft: false
           prerelease: false
           body: |
-            ## 📲 Gestão de Gastos - Versão Android
+            ## 📲 Inteligência de Bolso - Versão Android
 
             Baixe e instale o aplicativo diretamente no seu dispositivo Android:
-            - **Arquivo:** `gestao-gastos.apk`
+            - **Arquivo:** `inteligencia-de-bolso.apk`
             - **Build:** gerado automaticamente via GitHub Actions
-          files: release-apk/gestao-gastos.apk
+          files: release-apk/inteligencia-de-bolso.apk
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -44,5 +44,5 @@
   <path d="M 372 76 Q 372 96 352 96 Q 372 96 372 116 Q 372 96 392 96 Q 372 96 372 76 Z" fill="#60EFFF" filter="url(#neonGlow)"/>
 
   <!-- Nome do App -->
-  <text x="256" y="440" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="34" font-weight="700" letter-spacing="1.5" fill="url(#neonGreen)" filter="url(#neonGlow)">GESTÃO DE GASTOS</text>
+  <text x="256" y="440" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="28" font-weight="700" letter-spacing="1" fill="url(#neonGreen)" filter="url(#neonGlow)">INTELIGÊNCIA DE BOLSO</text>
 </svg>

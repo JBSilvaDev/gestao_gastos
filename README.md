@@ -1,6 +1,6 @@
-# Gestão de Gastos 💰
+# Inteligência de Bolso 💰
 
-**Gestão de Gastos** é um aplicativo mobile simples, moderno e eficiente para controle de finanças pessoais. Desenvolvido para facilitar o acompanhamento de receitas, despesas, gastos fixos e planejamentos mensais, o app sincroniza suas informações de forma segura na nuvem através do Google Sheets.
+**Inteligência de Bolso** é um aplicativo mobile simples, moderno e eficiente para controle de finanças pessoais. Desenvolvido para facilitar o acompanhamento de receitas, despesas, gastos fixos e planejamentos mensais, o app sincroniza suas informações de forma segura na nuvem através do Google Sheets.
 
 ---
 

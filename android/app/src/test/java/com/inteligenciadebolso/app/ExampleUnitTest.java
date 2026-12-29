@@ -1,4 +1,4 @@
-package com.gestaogastos.app;
+package com.inteligenciadebolso.app;
 
 import static org.junit.Assert.*;
 

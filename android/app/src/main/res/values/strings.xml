@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Gestão de Gastos</string>
-    <string name="title_activity_main">Gestão de Gastos</string>
-    <string name="package_name">com.gestaogastos.app</string>
-    <string name="custom_url_scheme">com.gestaogastos.app</string>
+    <string name="app_name">Inteligência de Bolso</string>
+    <string name="title_activity_main">Inteligência de Bolso</string>
+    <string name="package_name">com.inteligenciadebolso.app</string>
+    <string name="custom_url_scheme">com.inteligenciadebolso.app</string>
 </resources>
