@@ -102,6 +102,20 @@ Criada automaticamente pelo app (`ensureCardExtractSheet`) na primeira gravaçã
 | **K** | `Updated_At` | String | Data/hora da última atualização. |
 | **L** | `Created_By` | String | E-mail do usuário responsável. |
 
+### 3.4. Checklist de Tipagem ao Importar `EXTRAS_MD/GESTÃO DE GASTOS.xlsx` para o Google Sheets
+Ao importar o template `.xlsx` e convertê-lo para Google Sheets, alguns tipos/controles visuais do Google Sheets não são preservados automaticamente na importação e devem ser ajustados nas colunas (a partir da linha 2):
+
+- **Aba `Base_Dados`:**
+  - `C` (`Ano`): **Número** (sem casas decimais).
+  - `D` (`Vencimento`) e `N` (`Data_Pagamento`): **Data** no formato brasileiro `DD/MM/YYYY` (evita falha no parse de `parseAnoMesFromSheet` e `getTxCashflowAnoMes`, que exigem `DD/MM/YYYY`).
+  - `E` (`Tipo`), `F` (`Categoria`) e `K` (`Status`): **Menu suspenso** (validação por lista).
+  - `H` (`Valor_Original`) — bem como `I` (`Valor_Final`) e `J` (`Diferenca`): **Número / Moeda** (garante retorno numérico em `UNFORMATTED_VALUE`).
+  - `M` (`Fixo`), `O` (`Recorrencia`) e `P` (`Ativo`): **Caixa de seleção** (valores booleanos `TRUE`/`FALSE`).
+- **Aba `Extrato_Cartao`:**
+  - `C` (`Data`): **Data** (`DD/MM/YYYY`).
+  - `F` (`Recorrente`) e `I` (`Ativo`): **Caixa de seleção** (`TRUE`/`FALSE`).
+  - `G` (`Qtd_Recorrencia`): **Número** (inteiro).
+
 ---
 
 ## 4. Regras de Negócio & Lógicas Internas

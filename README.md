@@ -62,7 +62,18 @@
 
 1. **Configurar sua Planilha Modelo (Primeiro Uso):**
    - Utilize a planilha modelo [GESTÃO DE GASTOS.xlsx](EXTRAS_MD/GEST%C3%83O%20DE%20GASTOS.xlsx) disponível neste repositório.
-   - Faça o upload/importação dela para o seu **Google Drive** e abra como **Planilhas Google (Google Sheets)** (ou salve no formato Google Sheets).
+   - Faça o upload/importação dela para o seu **Google Drive** e abra/salve no formato **Planilhas Google (Google Sheets)** (em **Arquivo > Salvar como Planilhas Google**).
+   - **Ajuste a tipagem das colunas após importar para o Google Sheets** (para que datas, valores e seleções funcionem corretamente no app e nos gráficos):
+     - **Aba `Base_Dados`:**
+       - **Ano (`C`)**: Número
+       - **Vencimento (`D`)** e **Data_Pagamento (`N`)**: Data (`DD/MM/AAAA`)
+       - **Tipo (`E`)**, **Categoria (`F`)** e **Status (`K`)**: Menu suspenso (ex.: `Entrada`/`Saída` em Tipo; `Pendente`/`Pago`/`Recebido`/`Isento`/`Cancelado` em Status)
+       - **Valor_Original (`H`)** (e colunas de valor **I** / **J**): Número / Moeda (`R$`)
+       - **Fixo (`M`)**, **Recorrencia (`O`)** e **Ativo (`P`)**: Caixa de seleção
+     - **Aba `Extrato_Cartao`:**
+       - **Data (`C`)**: Data (`DD/MM/AAAA`)
+       - **Qtd_Recorrencia (`G`)**: Número
+       - **Recorrente (`F`)** e **Ativo (`I`)**: Caixa de seleção
    - Copie o **ID** ou o **link completo** da sua planilha no navegador.
    - No aplicativo, abra o menu do usuário (no topo, junto ao seu e-mail), clique em **ID da Planilha**, cole o ID ou link e clique em **Validar e Salvar**.
 2. **Acessar o App:** Abra o aplicativo e clique em **Entrar com Google** (ou **Desbloquear com Digital**, se já houver sessão ativa no Android).
