@@ -3396,6 +3396,13 @@ function extractSpreadsheetId(raw) {
   return urlMatch ? urlMatch[1] : val;
 }
 
+function maskSpreadsheetId(id) {
+  const clean = String(id || '').trim();
+  if (!clean) return 'Cole o ID ou link da planilha...';
+  if (clean.length <= 12) return `${clean.slice(0, 3)}...${clean.slice(-3)}`;
+  return `${clean.slice(0, 6)}...${clean.slice(-4)}`;
+}
+
 function initSpreadsheetModal() {
   const btnOpen = document.getElementById('btn-config-spreadsheet');
   const modal = document.getElementById('spreadsheet-modal');
@@ -3417,16 +3424,19 @@ function initSpreadsheetModal() {
   const closeModal = () => {
     modal.classList.add('hidden');
     if (errorEl) errorEl.classList.add('hidden');
+    input.value = '';
   };
 
   btnOpen.addEventListener('click', (e) => {
     e.stopPropagation();
     if (userMenu) userMenu.classList.add('hidden');
     if (errorEl) errorEl.classList.add('hidden');
-    input.value = SPREADSHEET_ID || '';
+    const savedUserId = (localStorage.getItem(STORAGE_SPREADSHEET_ID_KEY) || '').trim();
+    const displayId = savedUserId || DEFAULT_SPREADSHEET_ID;
+    input.value = '';
+    input.placeholder = maskSpreadsheetId(displayId);
     modal.classList.remove('hidden');
     input.focus();
-    input.select();
   });
 
   if (cancelBtn) cancelBtn.addEventListener('click', closeModal);
