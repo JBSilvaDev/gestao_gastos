@@ -243,9 +243,9 @@ O workflow `.github/workflows/build-apk.yml` é acionado automaticamente em `pus
 4. Executa `npm run build` (`node -c www/app.js && node -c www/ai.js && npx @capacitor/cli copy android`).
 5. Gera os ícones Android a partir de `www/icon.svg` usando `@resvg/resvg-js-cli` e `@capacitor/assets` (`--iconBackgroundColor '#030712'`).
 6. Executa `npx cap sync android`.
-7. Resolve a versão a partir do `package.json` (atual: `1.1.1`) definindo `VERSION_NAME`, `VERSION_CODE` (`${{ github.run_number }}`) e `RELEASE_TAG` (`v${APP_VERSION}`).
+7. Resolve a versão a partir do `package.json` (atual: `1.1.9`) definindo `VERSION_NAME`, `VERSION_CODE` (`${{ github.run_number }}`) e `RELEASE_TAG` (`v${APP_VERSION}`).
 8. Decodifica o secret `ANDROID_KEYSTORE_BASE64` em `android/app/release.keystore` e executa `./gradlew assembleRelease` (`minifyEnabled true`, `proguard-android-optimize.txt`) usando os secrets `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`.
-9. Copia `app-release.apk` para `release-apk/inteligencia-de-bolso.apk`, publica o artifact (`inteligencia-de-bolso-debug-apk`) e cria/atualiza a release no GitHub via `softprops/action-gh-release@v3`.
+9. Copia `app-release.apk` para `release-apk/inteligencia-de-bolso.apk`, publica o artifact (`inteligencia-de-bolso-release-apk`) e cria/atualiza a release no GitHub via `softprops/action-gh-release@v3`.
 
 ### Como atualizar a versão do app
 - **Builds via GitHub Actions:** altere apenas o campo `"version"` em `package.json` (ex: `"1.1.2"`). O workflow atualiza automaticamente o `versionName`, incrementa o `versionCode` pelo `github.run_number` (permitindo instalar atualizações por cima da versão anterior no Android) e cria a tag `v<version>` no GitHub Releases.
