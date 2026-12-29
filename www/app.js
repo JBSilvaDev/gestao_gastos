@@ -3559,19 +3559,52 @@ initSpreadsheetModal();
 (() => {
   const balanceHeroEl = document.querySelector('#tab-dashboard .balance-hero');
   if (!balanceHeroEl) return;
+
+  const COMPACT_ENTER_Y = 110;
+  const COMPACT_EXIT_Y = 16;
+  const MIN_SCROLLABLE_RANGE = 140;
+  const TOGGLE_COOLDOWN_MS = 240;
+
   let isHeroCompact = false;
+  let lastToggleAt = 0;
+  let scrollRafId = null;
+  let cooldownTimer = null;
+
+  const updateHeroCompactState = () => {
+    scrollRafId = null;
+    if (currentTab !== 'dashboard') return;
+
+    const now = performance.now();
+    const remaining = TOGGLE_COOLDOWN_MS - (now - lastToggleAt);
+    if (remaining > 0) {
+      if (!cooldownTimer) {
+        cooldownTimer = window.setTimeout(() => {
+          cooldownTimer = null;
+          updateHeroCompactState();
+        }, remaining);
+      }
+      return;
+    }
+
+    const y = window.scrollY || window.pageYOffset || 0;
+    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
+
+    if (!isHeroCompact && y > COMPACT_ENTER_Y && maxScroll > MIN_SCROLLABLE_RANGE) {
+      isHeroCompact = true;
+      lastToggleAt = now;
+      balanceHeroEl.classList.add('is-compact');
+    } else if (isHeroCompact && y <= COMPACT_EXIT_Y) {
+      isHeroCompact = false;
+      lastToggleAt = now;
+      balanceHeroEl.classList.remove('is-compact');
+    }
+  };
+
   window.addEventListener(
     'scroll',
     () => {
-      if (currentTab !== 'dashboard') return;
-      const y = window.scrollY || window.pageYOffset || 0;
-      if (!isHeroCompact && y > 28) {
-        isHeroCompact = true;
-        balanceHeroEl.classList.add('is-compact');
-      } else if (isHeroCompact && y < 12) {
-        isHeroCompact = false;
-        balanceHeroEl.classList.remove('is-compact');
-      }
+      if (scrollRafId !== null) return;
+      scrollRafId = window.requestAnimationFrame(updateHeroCompactState);
     },
     { passive: true }
   );
