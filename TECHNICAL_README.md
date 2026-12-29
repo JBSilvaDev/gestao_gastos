@@ -43,7 +43,8 @@ flowchart TD
 - `.github/workflows/build-apk.yml`: pipeline CI/CD de build e assinatura do APK Release Android via GitHub Actions, com geração de ícones, upload em Artifacts e publicação automática na aba **Releases** (`inteligencia-de-bolso.apk`).
 - `EXTRAS_MD/`: guias auxiliares de infraestrutura:
   - `GOOGLE_CLOUD_OAUTH.md`: guia de configuração do projeto Google Cloud Console e escopos OAuth.
-  - `KEYSTORE_GUIDE.md`: guia para geração e assinatura de Keystore Android para distribuição.
+  - `KEYSTORE_GUIDE.md`: guia para geração e assinatura de Keystore Android para distribuição (incluindo as secrets do GitHub Actions).
+  - `FIREBASE_HOSTING_GUIDE.md`: guia de configuração e deploy da versão web no Firebase Hosting.
 
 ---
 
@@ -249,4 +250,8 @@ O workflow `.github/workflows/build-apk.yml` é acionado automaticamente em `pus
 ### Como atualizar a versão do app
 - **Builds via GitHub Actions:** altere apenas o campo `"version"` em `package.json` (ex: `"1.1.2"`). O workflow atualiza automaticamente o `versionName`, incrementa o `versionCode` pelo `github.run_number` (permitindo instalar atualizações por cima da versão anterior no Android) e cria a tag `v<version>` no GitHub Releases.
 - **Builds locais (Android Studio / Gradle direto):** caso compile localmente sem as variáveis `VERSION_CODE`, `VERSION_NAME` ou `ANDROID_KEYSTORE_PATH`, os fallbacks (`versionCode = 1`, `versionName = "1.0.0"`) e a assinatura condicional estão configurados em `android/app/build.gradle`.
+
+### Deploy Web (Firebase Hosting)
+- **URL em produção:** [https://inteligencia-de-bolso.web.app/](https://inteligencia-de-bolso.web.app/)
+- Passo a passo completo em `EXTRAS_MD/FIREBASE_HOSTING_GUIDE.md`.
 

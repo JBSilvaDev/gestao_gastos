@@ -1,6 +1,8 @@
 # Inteligência de Bolso 💰
 
-**Inteligência de Bolso** é um aplicativo mobile simples, moderno e eficiente para controle de finanças pessoais. Desenvolvido para facilitar o acompanhamento de receitas, despesas, gastos fixos e planejamentos mensais, o app sincroniza suas informações de forma segura na nuvem através do Google Sheets.
+**Inteligência de Bolso** é um aplicativo mobile e web simples, moderno e eficiente para controle de finanças pessoais. Desenvolvido para facilitar o acompanhamento de receitas, despesas, gastos fixos e planejamentos mensais, o app sincroniza suas informações de forma segura na nuvem através do Google Sheets.
+
+🌐 **Acesse a versão Web:** [inteligencia-de-bolso.web.app](https://inteligencia-de-bolso.web.app/)
 
 ---
 
@@ -76,7 +78,7 @@
        - **Recorrente (`F`)** e **Ativo (`I`)**: Caixa de seleção
    - Copie o **ID** ou o **link completo** da sua planilha no navegador.
    - No aplicativo, abra o menu do usuário (no topo, junto ao seu e-mail), clique em **ID da Planilha**, cole o ID ou link e clique em **Validar e Salvar**.
-2. **Acessar o App:** Abra o aplicativo e clique em **Entrar com Google** (ou **Desbloquear com Digital**, se já houver sessão ativa no Android).
+2. **Acessar o App:** Acesse pela versão web ([inteligencia-de-bolso.web.app](https://inteligencia-de-bolso.web.app/)) ou abra o aplicativo Android e clique em **Entrar com Google** (ou **Desbloquear com Digital**, se já houver sessão ativa no Android).
 3. **Navegar pelas Abas:**
    - **Principal:** Visualize o saldo (toque no ícone do olho para mostrar ou ocultar valores), a **Análise do Assistente IA** dos últimos 12 meses e os gráficos do período. Puxe a tela para baixo no topo para atualizar os dados.
    - **Transações:** Consulte seus lançamentos divididos entre Pendentes e Pagos/Recebidos, filtre por tipo (Receita/Despesa), toque em um cartão para abrir o extrato detalhado e gerencie o status das contas.

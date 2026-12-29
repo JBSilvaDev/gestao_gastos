@@ -71,7 +71,20 @@ No PowerShell:
 [Convert]::ToBase64String([IO.File]::ReadAllBytes("release-key.jks")) | Set-Clipboard
 ```
 
-Esse comando copia a string Base64 diretamente para a área de transferência, pronta para colar nos **Secrets** do GitHub (`Settings > Secrets and variables > Actions`).
+Esse comando copia a string Base64 diretamente para a área de transferência, pronta para colar nos **Secrets** do GitHub (`Settings > Secrets and variables > Actions > Repository secrets`).
+
+### Secrets necessárias no GitHub Actions
+
+Cadastre ou atualize exatamente estas 4 secrets no repositório:
+
+| Secret | Valor |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | String Base64 gerada pelo comando acima |
+| `ANDROID_KEYSTORE_PASSWORD` | Senha da keystore |
+| `ANDROID_KEY_ALIAS` | Apelido (`-alias`) da chave dentro do `.jks` (no exemplo deste guia: `meu-app-alias`) |
+| `ANDROID_KEY_PASSWORD` | Senha da chave (se apertou `Enter` na criação, é a mesma senha da keystore) |
+
+> **Esqueceu o alias?** Rode `keytool -list -keystore release-key.jks` e digite a senha da keystore. O texto antes da primeira vírgula na linha `PrivateKeyEntry` é o valor exato de `ANDROID_KEY_ALIAS`.
 
 ---
 
