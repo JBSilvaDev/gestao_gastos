@@ -4,7 +4,8 @@ const DEFAULT_SPREADSHEET_ID = '15W20bARXrzi-pmdkGk5TTFyZbceGfHdBZibFfptjh8w';
 const STORAGE_SPREADSHEET_ID_KEY = 'gg_spreadsheet_id';
 let SPREADSHEET_ID = localStorage.getItem(STORAGE_SPREADSHEET_ID_KEY) || DEFAULT_SPREADSHEET_ID;
 const SHEET_NAME = 'Base_Dados';
-const SHEET_GID = 1001;
+let baseSheetGid = null;
+let baseSheetGidSpreadsheetId = null;
 const CARD_EXTRACT_SHEET = 'Extrato_Cartao';
 const CARD_EXTRACT_HEADERS = ['UUID', 'Parent_UUID', 'Data', 'Descrição', 'Valor', 'Recorrente', 'Qtd_Recorrencia', 'Fechamento', 'Ativo', 'Created_At', 'Updated_At', 'Created_By'];
 
@@ -959,6 +960,7 @@ async function replicateRecurringTransactions(allTransactions) {
   }
 
   if (hasDataRows) {
+    const targetSheetGid = await ensureBaseSheetGid();
     await sheetsFetch(
       `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
       {
@@ -968,7 +970,7 @@ async function replicateRecurringTransactions(allTransactions) {
             {
               insertDimension: {
                 range: {
-                  sheetId: SHEET_GID,
+                  sheetId: targetSheetGid,
                   dimension: 'ROWS',
                   startIndex: insertRow - 1,
                   endIndex: insertRow - 1 + newRows.length,
@@ -990,6 +992,24 @@ async function replicateRecurringTransactions(allTransactions) {
 
   console.log('[Recorrencia] Replicação concluída com sucesso!');
   return true;
+}
+
+async function ensureBaseSheetGid(forceRefresh = false) {
+  if (!forceRefresh && baseSheetGid !== null && baseSheetGidSpreadsheetId === SPREADSHEET_ID) {
+    return baseSheetGid;
+  }
+  const meta = await sheetsFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(SPREADSHEET_ID)}?fields=sheets.properties(sheetId,title)`
+  );
+  const baseSheet = (meta.sheets || []).find(
+    (s) => String(s.properties?.title || '').trim().toLowerCase() === SHEET_NAME.toLowerCase()
+  );
+  if (!baseSheet?.properties || baseSheet.properties.sheetId === undefined || baseSheet.properties.sheetId === null) {
+    throw new Error(`Aba "${SHEET_NAME}" não encontrada na planilha.`);
+  }
+  baseSheetGid = baseSheet.properties.sheetId;
+  baseSheetGidSpreadsheetId = SPREADSHEET_ID;
+  return baseSheetGid;
 }
 
 async function ensureCardExtractSheet() {
@@ -2131,6 +2151,7 @@ async function saveTransaction(e) {
         const lastRow = transactions.length
           ? Math.max(...transactions.map((t) => t.rowIndex))
           : 2;
+        const targetSheetGid = await ensureBaseSheetGid();
         await sheetsFetch(
           `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
           {
@@ -2140,7 +2161,7 @@ async function saveTransaction(e) {
                 {
                   insertDimension: {
                     range: {
-                      sheetId: SHEET_GID,
+                      sheetId: targetSheetGid,
                       dimension: 'ROWS',
                       startIndex: lastRow - 1,
                       endIndex: lastRow - 1 + extraInstallmentRows.length,
@@ -2163,6 +2184,7 @@ async function saveTransaction(e) {
       const lastRow = transactions.length
         ? Math.max(...transactions.map((t) => t.rowIndex))
         : 2;
+      const targetSheetGid = await ensureBaseSheetGid();
 
       await sheetsFetch(
         `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
@@ -2173,7 +2195,7 @@ async function saveTransaction(e) {
               {
                 insertDimension: {
                   range: {
-                    sheetId: SHEET_GID,
+                    sheetId: targetSheetGid,
                     dimension: 'ROWS',
                     startIndex: lastRow - 1,
                     endIndex: lastRow - 1 + rowsToInsert.length,
@@ -3424,16 +3446,32 @@ function initSpreadsheetModal() {
     }
 
     try {
-      await sheetsFetch(
-        `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(newId)}?fields=properties.title`
+      const meta = await sheetsFetch(
+        `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(newId)}?fields=properties.title,sheets.properties(sheetId,title)`
       );
+      const baseSheet = (meta.sheets || []).find(
+        (s) => String(s.properties?.title || '').trim().toLowerCase() === SHEET_NAME.toLowerCase()
+      );
+      if (!baseSheet?.properties || baseSheet.properties.sheetId === undefined || baseSheet.properties.sheetId === null) {
+        throw new Error(`Aba "${SHEET_NAME}" não encontrada nesta planilha.`);
+      }
 
       SPREADSHEET_ID = newId;
       localStorage.setItem(STORAGE_SPREADSHEET_ID_KEY, newId);
+      baseSheetGid = baseSheet.properties.sheetId;
+      baseSheetGidSpreadsheetId = newId;
       cardExtractSheetEnsured = false;
+      cardExtractSheetName = CARD_EXTRACT_SHEET;
+      cardExtractSheetGid = null;
+      cardExtractLastRow = 1;
+      sheetLastRow = 1;
+      transactions = [];
+      cardExtractItems = [];
+      cardItemsByParentUuid = {};
       closeModal();
 
       if (typeof resetHomeAiInsights === 'function') resetHomeAiInsights();
+      if (typeof resetAiChat === 'function') resetAiChat();
       await loadTransactions(true);
       if (typeof updateAiTabVisibility === 'function') updateAiTabVisibility();
       if (typeof loadHomeAiInsights === 'function') loadHomeAiInsights();
@@ -3985,6 +4023,7 @@ async function createNextCardInvoice(sourceTx, targetAnoMes) {
   const lastRow = transactions.length
     ? Math.max(...transactions.map((t) => t.rowIndex))
     : 2;
+  const targetSheetGid = await ensureBaseSheetGid();
 
   await sheetsFetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
@@ -3995,7 +4034,7 @@ async function createNextCardInvoice(sourceTx, targetAnoMes) {
           {
             insertDimension: {
               range: {
-                sheetId: SHEET_GID,
+                sheetId: targetSheetGid,
                 dimension: 'ROWS',
                 startIndex: lastRow - 1,
                 endIndex: lastRow,

@@ -769,6 +769,7 @@ async function executeAiActions(actions) {
       const targetRow = hasDataRows ? nextInsertRow : 2;
 
       if (hasDataRows) {
+        const targetSheetGid = await ensureBaseSheetGid();
         await sheetsFetch(
           `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
           {
@@ -778,7 +779,7 @@ async function executeAiActions(actions) {
                 {
                   insertDimension: {
                     range: {
-                      sheetId: SHEET_GID,
+                      sheetId: targetSheetGid,
                       dimension: 'ROWS',
                       startIndex: targetRow - 1,
                       endIndex: targetRow - 1 + rowsToInsert.length,
@@ -1036,6 +1037,7 @@ async function executeAiActions(actions) {
         const hasDataRows = nextInsertRow >= 2;
         const targetExtraRow = hasDataRows ? nextInsertRow : 2;
         if (hasDataRows) {
+          const targetSheetGid = await ensureBaseSheetGid();
           await sheetsFetch(
             `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}:batchUpdate`,
             {
@@ -1045,7 +1047,7 @@ async function executeAiActions(actions) {
                   {
                     insertDimension: {
                       range: {
-                        sheetId: SHEET_GID,
+                        sheetId: targetSheetGid,
                         dimension: 'ROWS',
                         startIndex: targetExtraRow - 1,
                         endIndex: targetExtraRow - 1 + extraInstallmentRows.length,
