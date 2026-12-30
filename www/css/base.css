@@ -176,6 +176,18 @@ body {
   z-index: 40;
 }
 
+.topbar::after {
+  content: '';
+  position: absolute;
+  top: calc(100% + 1px);
+  left: -16px;
+  right: -16px;
+  height: 26px;
+  z-index: 1;
+  pointer-events: none;
+  background: linear-gradient(to bottom, var(--bg) 0%, transparent 100%);
+}
+
 [data-theme="dark"] .topbar {
   background: var(--surface);
 }
@@ -299,7 +311,7 @@ body {
   display: none;
 }
 
-.topbar.is-balance-compact {
+.topbar.has-balance-summary {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   column-gap: 10px;
@@ -307,37 +319,37 @@ body {
   padding: 8px 12px 10px;
 }
 
-.topbar.is-balance-compact .topbar-user {
+.topbar.has-balance-summary .topbar-user {
   grid-column: 1;
 }
 
-.topbar.is-balance-compact .period-dropdown {
+.topbar.has-balance-summary .period-dropdown {
   grid-column: 2;
   grid-row: 1;
   justify-self: center;
 }
 
-.topbar.is-balance-compact .topbar-actions {
+.topbar.has-balance-summary .topbar-actions {
   grid-column: 3;
   grid-row: 1;
   justify-self: end;
 }
 
-.topbar.is-balance-compact .user-email {
+.topbar.has-balance-summary .user-email {
   max-width: 70px;
 }
 
-.topbar.is-balance-compact .avatar {
+.topbar.has-balance-summary .avatar {
   width: 28px;
   height: 28px;
 }
 
-.topbar.is-balance-compact .period-select {
+.topbar.has-balance-summary .period-select {
   padding: 6px 8px;
   font-size: 12px;
 }
 
-.topbar.is-balance-compact .topbar-balance {
+.topbar.has-balance-summary .topbar-balance {
   grid-column: 1 / -1;
   grid-row: 2;
   display: grid;
@@ -403,6 +415,22 @@ body {
 .app-screen {
   overflow-x: clip;
   padding-top: calc(70px + env(safe-area-inset-top));
+}
+
+.app-screen::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--topbar-mask-h, calc(60px + env(safe-area-inset-top)));
+  background: var(--bg);
+  pointer-events: none;
+  z-index: 39;
+}
+
+.app-screen.has-fixed-balance-summary {
+  padding-top: calc(128px + env(safe-area-inset-top));
 }
 
 .container {

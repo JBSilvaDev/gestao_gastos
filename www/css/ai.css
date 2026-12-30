@@ -6,6 +6,10 @@
   min-height: 360px;
 }
 
+.app-screen.has-fixed-balance-summary .ai-chat-card {
+  height: calc(100vh - 228px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
 .ai-chat-header {
   display: flex;
   justify-content: space-between;

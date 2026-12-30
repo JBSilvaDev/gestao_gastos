@@ -57,7 +57,7 @@ function switchTab(tabName) {
   }
 
   currentTab = tabName;
-  if (typeof updateCompactBalanceTopbar === 'function') updateCompactBalanceTopbar();
+  if (typeof updateBalanceTopbarState === 'function') updateBalanceTopbarState();
   requestAnimationFrame(() => {
     updateNavIndicator(tabName);
     if (tabName === 'ai') {
@@ -289,13 +289,22 @@ initGlobalButtonGuard();
 initSpreadsheetModal();
 
 const topbarEl = document.querySelector('.topbar');
-function updateCompactBalanceTopbar() {
+const appScreenEl = document.getElementById('app-screen');
+function updateBalanceTopbarState() {
   if (!topbarEl) return;
-  topbarEl.classList.toggle('is-balance-compact', currentTab === 'dashboard' && window.scrollY > 110);
+  const fixedSummaryTab = currentTab === 'transactions' || currentTab === 'ai';
+  const showSummary = fixedSummaryTab || (currentTab === 'dashboard' && window.scrollY > 110);
+  topbarEl.classList.toggle('has-balance-summary', showSummary);
+  appScreenEl?.classList.toggle('has-fixed-balance-summary', fixedSummaryTab);
+  const bottom = topbarEl.getBoundingClientRect().bottom;
+  if (bottom > 0) {
+    appScreenEl?.style.setProperty('--topbar-mask-h', `${Math.max(0, bottom - 1)}px`);
+  }
 }
 
-window.addEventListener('scroll', updateCompactBalanceTopbar, { passive: true });
-updateCompactBalanceTopbar();
+window.addEventListener('scroll', updateBalanceTopbarState, { passive: true });
+window.addEventListener('resize', updateBalanceTopbarState);
+updateBalanceTopbarState();
 
 navButtons.forEach((btn) => {
   btn.addEventListener('click', () => {
