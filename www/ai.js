@@ -1199,9 +1199,13 @@ async function executeAiActions(actions) {
             const nextList = [...prevList, ...batchPayload];
             if (typeof computeParentValOrigFromExtract === 'function' && typeof updateParentValOrig === 'function') {
               const recalculated = computeParentValOrigFromExtract(invoice, prevList, nextList);
-              await updateParentValOrig(invoice, recalculated);
+              const recalculatedFinal = typeof computeParentValFinalFromExtract === 'function'
+                ? computeParentValFinalFromExtract(invoice, prevList, nextList)
+                : invoice.valFinal;
+              await updateParentValOrig(invoice, recalculated, recalculatedFinal);
               invoice.valOrig = recalculated;
-              invoice.amount = recalculated;
+              invoice.valFinal = recalculatedFinal;
+              invoice.amount = Math.max(0, Number((recalculated - recalculatedFinal).toFixed(2)));
             }
           }
         }

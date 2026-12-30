@@ -19,3 +19,4 @@ android/local.properties
 npm-debug.log*
 .DS_Store
 Thumbs.db
+firebase-debug.log

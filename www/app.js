@@ -1214,22 +1214,37 @@ async function deleteCardExtractItem(item) {
 }
 
 function computeParentValOrigFromExtract(tx, previousItems, nextItems) {
-  const nextSum = nextItems.reduce((s, it) => s + it.amount, 0);
-  return Math.max(0, Number(nextSum.toFixed(2)));
+  const expensesSum = (nextItems || [])
+    .filter((it) => Number(it.amount) > 0)
+    .reduce((s, it) => s + Number(it.amount), 0);
+  return Math.max(0, Number(expensesSum.toFixed(2)));
 }
 
-async function updateParentValOrig(parentTx, newValOrig) {
-  const rounded = Math.max(0, Number(Number(newValOrig || 0).toFixed(2)));
-  const diferenca = computeDiferenca(rounded, parentTx.valFinal);
+function computeParentValFinalFromExtract(tx, previousItems, nextItems) {
+  const prevDeposits = (previousItems || [])
+    .filter((it) => Number(it.amount) < 0)
+    .reduce((s, it) => s + Math.abs(Number(it.amount)), 0);
+  const nextDeposits = (nextItems || [])
+    .filter((it) => Number(it.amount) < 0)
+    .reduce((s, it) => s + Math.abs(Number(it.amount)), 0);
+  const prevValFinal = Number(tx?.valFinal || 0);
+  const manualPaid = Math.max(0, Number((prevValFinal - prevDeposits).toFixed(2)));
+  return Math.max(0, Number((manualPaid + nextDeposits).toFixed(2)));
+}
+
+async function updateParentValOrig(parentTx, newValOrig, newValFinal = parentTx.valFinal) {
+  const roundedOrig = Math.max(0, Number(Number(newValOrig || 0).toFixed(2)));
+  const roundedFinal = Math.max(0, Number(Number(newValFinal || 0).toFixed(2)));
+  const diferenca = computeDiferenca(roundedOrig, roundedFinal);
   const nowBr = formatNowBr();
   const data = [
-    { range: `${SHEET_NAME}!H${parentTx.rowIndex}`, values: [[rounded]] },
+    { range: `${SHEET_NAME}!H${parentTx.rowIndex}`, values: [[roundedOrig]] },
+    { range: `${SHEET_NAME}!I${parentTx.rowIndex}`, values: [[roundedFinal > 0 ? roundedFinal : '']] },
     { range: `${SHEET_NAME}!J${parentTx.rowIndex}`, values: [[diferenca]] },
     { range: `${SHEET_NAME}!R${parentTx.rowIndex}`, values: [[nowBr]] },
   ];
-  if (parentTx.type === 'Despesa' && parentTx.valFinal > 0) {
-    const nextStatus = rounded <= parentTx.valFinal ? 'Pago' : 'Pendente';
-    data.push({ range: `${SHEET_NAME}!K${parentTx.rowIndex}`, values: [[nextStatus]] });
+  if (parentTx.type === 'Despesa' && isSettledStatus(parentTx.status) && roundedOrig > roundedFinal) {
+    data.push({ range: `${SHEET_NAME}!K${parentTx.rowIndex}`, values: [['Pendente']] });
   }
   await sheetsFetch(
     `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
@@ -1238,6 +1253,8 @@ async function updateParentValOrig(parentTx, newValOrig) {
       body: JSON.stringify({ valueInputOption: 'USER_ENTERED', data }),
     }
   );
+  parentTx.valOrig = roundedOrig;
+  parentTx.valFinal = roundedFinal;
 }
 
 async function loadTransactions(skipBaseReplication = false, skipCardReplication = skipBaseReplication) {
@@ -1342,16 +1359,40 @@ async function loadTransactions(skipBaseReplication = false, skipCardReplication
     transactions.forEach((t) => {
       if (t.type !== 'Despesa' || !t.uuid) return;
       const children = cardItemsByParentUuid[t.uuid] || [];
-      const extractCredits = children
-        .filter((item) => item.amount < 0)
-        .reduce((sum, item) => sum + Math.abs(item.amount), 0);
-      if (extractCredits > 0) {
-        const baseRealized = isSettledStatus(t.status)
-          ? (t.valFinal > 0 ? t.valFinal : t.valOrig)
-          : (t.valFinal > 0 ? t.valFinal : 0);
-        t.realizedAmount = Number((baseRealized + extractCredits).toFixed(2));
+      const extractCredits = Number(
+        children
+          .filter((item) => item.amount < 0)
+          .reduce((sum, item) => sum + Math.abs(item.amount), 0)
+          .toFixed(2)
+      );
+      if (extractCredits <= 0) return;
+      const extractExpenses = Number(
+        children
+          .filter((item) => item.amount > 0)
+          .reduce((sum, item) => sum + item.amount, 0)
+          .toFixed(2)
+      );
+      const legacyNet = Math.max(0, Number((extractExpenses - extractCredits).toFixed(2)));
+      const isLegacyNetInvoice = extractExpenses > 0
+        && Math.abs(t.valOrig - legacyNet) < 0.01
+        && t.valOrig < extractExpenses - 0.01;
+      if (isLegacyNetInvoice) {
+        const settled = isSettledStatus(t.status);
+        const closedNonFinancial = isClosedNonFinancialStatus(t.status);
+        t.valOrig = extractExpenses;
+        t.valFinal = Number((t.valFinal + extractCredits).toFixed(2));
+        if (!closedNonFinancial) {
+          if (settled) {
+            t.amount = t.valFinal > 0 ? t.valFinal : t.valOrig;
+            t.realizedAmount = t.amount;
+          } else {
+            t.amount = Math.max(0, Number((t.valOrig - t.valFinal).toFixed(2)));
+            t.realizedAmount = t.valFinal;
+          }
+        }
       }
     });
+    await autoSettleZeroCardInvoices(transactions);
     populatePeriods();
     populateCategories();
     renderAll();
@@ -2246,6 +2287,76 @@ const paymentError = document.getElementById('payment-error');
 const paymentCancelBtn = document.getElementById('payment-cancel-btn');
 
 let activePaymentTx = null;
+const manuallyRevertedZeroCardKeys = new Set();
+
+function getZeroCardTxKey(tx) {
+  return tx?.uuid || String(tx?.rowIndex || '');
+}
+
+async function autoSettleZeroCardInvoices(allTransactions) {
+  const todayIso = getLocalIsoDate();
+  const eligible = (allTransactions || []).filter((t) => {
+    if (!t || !t.ativo || t.type !== 'Despesa') return false;
+    if (!isCreditCardCategory(t.category)) return false;
+    if (isSettledStatus(t.status) || isClosedNonFinancialStatus(t.status)) return false;
+    const remaining = Math.max(0, Number((Number(t.valOrig || 0) - Number(t.valFinal || 0)).toFixed(2)));
+    if (remaining !== 0) return false;
+    if (manuallyRevertedZeroCardKeys.has(getZeroCardTxKey(t))) return false;
+    const dueIso = toInputDate(t.date);
+    return /^\d{4}-\d{2}-\d{2}$/.test(dueIso) && dueIso <= todayIso;
+  });
+  if (!eligible.length) return false;
+
+  const nowBr = formatNowBr();
+  const batchData = [];
+  for (const tx of eligible) {
+    const paymentDateBr = tx.date;
+    const settledValFinal = Math.max(0, Number(Number(tx.valFinal || 0).toFixed(2)));
+    batchData.push(
+      { range: `${SHEET_NAME}!H${tx.rowIndex}`, values: [[Math.max(0, Number(Number(tx.valOrig || 0).toFixed(2)))]] },
+      { range: `${SHEET_NAME}!I${tx.rowIndex}`, values: [[settledValFinal]] },
+      { range: `${SHEET_NAME}!J${tx.rowIndex}`, values: [[computeDiferenca(tx.valOrig, settledValFinal)]] },
+      { range: `${SHEET_NAME}!K${tx.rowIndex}`, values: [['Pago']] },
+      { range: `${SHEET_NAME}!N${tx.rowIndex}`, values: [[paymentDateBr]] },
+      { range: `${SHEET_NAME}!R${tx.rowIndex}`, values: [[nowBr]] }
+    );
+  }
+
+  try {
+    await sheetsFetch(
+      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          valueInputOption: 'USER_ENTERED',
+          data: batchData,
+        }),
+      }
+    );
+    for (const tx of eligible) {
+      const settledValFinal = Math.max(0, Number(Number(tx.valFinal || 0).toFixed(2)));
+      tx.valFinal = settledValFinal;
+      tx.status = 'Pago';
+      tx.dataPagamento = tx.date;
+      tx.updatedAt = nowBr;
+      tx.amount = settledValFinal > 0 ? settledValFinal : tx.valOrig;
+      tx.realizedAmount = tx.amount;
+    }
+    return true;
+  } catch (err) {
+    console.warn('Falha ao quitar automaticamente faturas zeradas:', err);
+    return false;
+  }
+}
+
+function getSuggestedPaymentAmount(tx) {
+  const isIncome = tx.type === 'Receita';
+  const previouslyPaid = !isIncome && !isSettledStatus(tx.status) && tx.valFinal > 0 ? tx.valFinal : 0;
+  if (!isIncome && previouslyPaid > 0) {
+    return Math.max(0, Number((tx.valOrig - previouslyPaid).toFixed(2)));
+  }
+  return Math.max(0, Number(Number(tx.valOrig || 0).toFixed(2)));
+}
 
 function closePaymentModal() {
   activePaymentTx = null;
@@ -2276,10 +2387,18 @@ function informPayment(tx) {
     paymentAmountGroup.classList.add('hidden');
     paymentAmountInput.required = false;
     paymentAmountInput.value = '';
+    paymentAmountInput.placeholder = '0,00';
   } else {
+    const suggestedAmount = getSuggestedPaymentAmount(tx);
+    const allowsZero = !isIncome && suggestedAmount === 0;
+    const canUsePlaceholder = suggestedAmount > 0 || allowsZero;
     paymentAmountGroup.classList.remove('hidden');
-    paymentAmountInput.required = true;
-    paymentAmountInput.value = isIncome && tx.valOrig ? tx.valOrig.toFixed(2).replace('.', ',') : '';
+    paymentAmountInput.required = !canUsePlaceholder;
+    paymentAmountInput.value = '';
+    paymentAmountInput.placeholder = suggestedAmount.toLocaleString('pt-BR', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
   }
 
   paymentError.classList.add('hidden');
@@ -2307,14 +2426,32 @@ paymentForm.addEventListener('submit', async (e) => {
       ? tx.valOrig
       : Math.max(0, Number((tx.valOrig - previouslyPaid).toFixed(2)));
   } else {
-    const parsed = parseBRL(paymentAmountInput.value);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      paymentError.textContent = 'Valor Final é obrigatório e deve ser maior que zero.';
+    const rawAmount = paymentAmountInput.value.trim();
+    const suggestedAmount = getSuggestedPaymentAmount(tx);
+    const allowsZero = !isIncome && suggestedAmount === 0;
+    let parsed;
+    if (!rawAmount && (suggestedAmount > 0 || allowsZero)) {
+      parsed = suggestedAmount;
+    } else {
+      const cleanedAmount = rawAmount.replace(/R\$/g, '').replace(/\s+/g, '');
+      const normalizedAmount = cleanedAmount.includes(',')
+        ? cleanedAmount.replace(/\./g, '').replace(',', '.')
+        : cleanedAmount;
+      parsed = rawAmount && /^-?\d+(?:\.\d+)?$/.test(normalizedAmount)
+        ? Number(normalizedAmount)
+        : NaN;
+    }
+    if (!Number.isFinite(parsed) || (allowsZero ? parsed < 0 : parsed <= 0)) {
+      paymentError.textContent = allowsZero
+        ? 'Valor Final é obrigatório e deve ser maior ou igual a zero.'
+        : 'Valor Final é obrigatório e deve ser maior que zero.';
       paymentError.classList.remove('hidden');
       return;
     }
     paidNow = parsed;
   }
+
+  manuallyRevertedZeroCardKeys.delete(getZeroCardTxKey(tx));
 
   let valorFinal;
   let status;
@@ -2377,6 +2514,19 @@ paymentForm.addEventListener('submit', async (e) => {
 
 async function revertPayment(tx) {
   setStatus('Revertendo pagamento...');
+  const extractDeposits = tx.type === 'Despesa' && tx.uuid
+    ? Number(
+      (cardItemsByParentUuid[tx.uuid] || [])
+        .filter((item) => item.amount < 0)
+        .reduce((sum, item) => sum + Math.abs(item.amount), 0)
+        .toFixed(2)
+    )
+    : 0;
+  const revertedValFinal = extractDeposits > 0 ? extractDeposits : '';
+  const remainingAfterRevert = Math.max(0, Number((Number(tx.valOrig || 0) - extractDeposits).toFixed(2)));
+  if (tx.type === 'Despesa' && isCreditCardCategory(tx.category) && remainingAfterRevert === 0) {
+    manuallyRevertedZeroCardKeys.add(getZeroCardTxKey(tx));
+  }
   try {
     await sheetsFetch(
       `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values:batchUpdate`,
@@ -2385,8 +2535,8 @@ async function revertPayment(tx) {
         body: JSON.stringify({
           valueInputOption: 'USER_ENTERED',
           data: [
-            { range: `${SHEET_NAME}!I${tx.rowIndex}`, values: [['']] },
-            { range: `${SHEET_NAME}!J${tx.rowIndex}`, values: [[computeDiferenca(tx.valOrig, 0)]] },
+            { range: `${SHEET_NAME}!I${tx.rowIndex}`, values: [[revertedValFinal]] },
+            { range: `${SHEET_NAME}!J${tx.rowIndex}`, values: [[computeDiferenca(tx.valOrig, extractDeposits)]] },
             { range: `${SHEET_NAME}!K${tx.rowIndex}`, values: [['Pendente']] },
             { range: `${SHEET_NAME}!N${tx.rowIndex}`, values: [['']] },
             { range: `${SHEET_NAME}!R${tx.rowIndex}`, values: [[formatNowBr()]] },
@@ -2540,7 +2690,8 @@ function renderViewExtract(tx) {
             const prevParentItems = cardItemsByParentUuid[pUuid] || [];
             const nextParentItems = prevParentItems.filter((i) => !deleteRowSet.has(i.rowIndex));
             const newValOrig = computeParentValOrigFromExtract(parentTx, prevParentItems, nextParentItems);
-            await updateParentValOrig(parentTx, newValOrig);
+            const newValFinal = computeParentValFinalFromExtract(parentTx, prevParentItems, nextParentItems);
+            await updateParentValOrig(parentTx, newValOrig, newValFinal);
           }
 
           await loadTransactions(true);
@@ -2981,7 +3132,8 @@ if (viewExtractForm) {
             await deleteCardExtractItemsBatch([targetItem]);
             const remainingInCurrent = childList.filter((i) => i.rowIndex !== targetItem.rowIndex);
             const newCurrentVal = computeParentValOrigFromExtract(tx, childList, remainingInCurrent);
-            await updateParentValOrig(tx, newCurrentVal);
+            const newCurrentFinal = computeParentValFinalFromExtract(tx, childList, remainingInCurrent);
+            await updateParentValOrig(tx, newCurrentVal, newCurrentFinal);
 
             // Atualiza em memória para que createInstallmentCardExtractItems calcule o saldo da fatura atual sem o item removido
             if (tx.uuid) {
@@ -3083,7 +3235,8 @@ if (viewExtractForm) {
               });
               cardItemsByParentUuid[pUuid] = nextParentItems;
               const newValOrig = computeParentValOrigFromExtract(parentTx, prevParentItems, nextParentItems);
-              await updateParentValOrig(parentTx, newValOrig);
+              const newValFinal = computeParentValFinalFromExtract(parentTx, prevParentItems, nextParentItems);
+              await updateParentValOrig(parentTx, newValOrig, newValFinal);
             }
 
             if (sameIdItems.length <= 1 && isRecurring && qtdRecorrencia >= 2) {
@@ -3108,7 +3261,8 @@ if (viewExtractForm) {
           }
         } else {
           const newValOrig = computeParentValOrigFromExtract(tx, childList, nextItems);
-          await updateParentValOrig(tx, newValOrig);
+          const newValFinal = computeParentValFinalFromExtract(tx, childList, nextItems);
+          await updateParentValOrig(tx, newValOrig, newValFinal);
         }
       } else if (totalInstallments > 1) {
         await ensureTransactionUuid(tx);
@@ -3139,7 +3293,8 @@ if (viewExtractForm) {
         });
         const nextTargetItems = [...prevTargetItems, { uuid: seriesUuid, date: brDate, desc, amount: signedAmount, recorrente: isRecurring, qtdRecorrencia: 0, fechamento }];
         const newValOrig = computeParentValOrigFromExtract(targetInvoice, prevTargetItems, nextTargetItems);
-        await updateParentValOrig(targetInvoice, newValOrig);
+        const newValFinal = computeParentValFinalFromExtract(targetInvoice, prevTargetItems, nextTargetItems);
+        await updateParentValOrig(targetInvoice, newValOrig, newValFinal);
 
         if (isRecurring) {
           await propagateContinuousRecurringToExistingInvoices(targetInvoice, {
@@ -4232,7 +4387,8 @@ async function propagateContinuousRecurringToExistingInvoices(sourceInvoice, { u
     const prevList = (invoice.uuid && cardItemsByParentUuid[invoice.uuid]) || [];
     const nextList = [...prevList, addedItem];
     const newValOrig = computeParentValOrigFromExtract(invoice, prevList, nextList);
-    await updateParentValOrig(invoice, newValOrig);
+    const newValFinal = computeParentValFinalFromExtract(invoice, prevList, nextList);
+    await updateParentValOrig(invoice, newValOrig, newValFinal);
   }
 }
 
@@ -4295,7 +4451,8 @@ async function createInstallmentCardExtractItems(sourceTx, { brDate, desc, amoun
     for (const { invoice, prevList, added } of affectedInvoices.values()) {
       const nextList = [...prevList, ...added];
       const newValOrig = computeParentValOrigFromExtract(invoice, prevList, nextList);
-      await updateParentValOrig(invoice, newValOrig);
+      const newValFinal = computeParentValFinalFromExtract(invoice, prevList, nextList);
+      await updateParentValOrig(invoice, newValOrig, newValFinal);
     }
   }
 }
@@ -4385,7 +4542,8 @@ async function replicateCardExtractRecurring(allTransactions) {
   for (const { invoice, prevList, added } of affectedInvoices.values()) {
     const nextList = [...prevList, ...added];
     const newValOrig = computeParentValOrigFromExtract(invoice, prevList, nextList);
-    await updateParentValOrig(invoice, newValOrig);
+    const newValFinal = computeParentValFinalFromExtract(invoice, prevList, nextList);
+    await updateParentValOrig(invoice, newValOrig, newValFinal);
   }
   return true;
 }
