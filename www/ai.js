@@ -441,8 +441,8 @@ Responda SEMPRE em JSON válido (sem markdown \`\`\`json) com a seguinte estrutu
     // Opcional: inclua apenas se o usuário pediu para inserir, alterar ou desativar algo.
     // Para INSERIR (para cartão novo com 1 ou vários itens de extrato, use "items": [{ "date": "DD/MM/YYYY", "desc": "...", "amount": 45.50, "recorrente": false, "qtdRecorrencia": 0 }]):
     // { "type": "insert", "data": { "date": "DD/MM/YYYY", "anoMes": "YYYY-MM", "type": "Despesa" | "Receita", "category": "...", "desc": "...", "amount": 123.45, "status": "Pago" | "Recebido" | "Pendente", "obs": "...", "gastoFixo": false, "recorrencia": false, "parcelas": 0, "isCreditCard": false, "items": [] } }
-    // Para SOMAR gasto ou ABATER entrada/pagamento antecipado em cartão de crédito existente (atualiza o total do item pai e cria item filho no extrato do cartão):
-    // { "type": "add_to_existing", "rowIndex": 12, "addAmount": 45.50, "obsEntry": "Almoço", "date": "DD/MM/YYYY", "isEntry": false, "recorrente": false, "qtdRecorrencia": 0 } (use "isEntry": true quando for pagamento antecipado, estorno ou abatimento para reduzir o total da fatura; use "recorrente": true e "qtdRecorrencia": 0 para assinatura contínua, ou "qtdRecorrencia": N >= 2 para compra parcelada em N vezes)
+    // Para SOMAR gasto ou ABATER depósito/entrada/pagamento antecipado em cartão de crédito existente (mantém o total real das compras em Valor_Original, registra depósitos/abatimentos em Valor_Final e cria item filho no extrato do cartão):
+    // { "type": "add_to_existing", "rowIndex": 12, "addAmount": 45.50, "obsEntry": "Almoço", "date": "DD/MM/YYYY", "isEntry": false, "recorrente": false, "qtdRecorrencia": 0 } (use "isEntry": true quando for depósito, pagamento antecipado, estorno ou abatimento na fatura; use "recorrente": true e "qtdRecorrencia": 0 para assinatura contínua, ou "qtdRecorrencia": N >= 2 para compra parcelada em N vezes)
     // Para ALTERAR (use "paidAmount" ou "valFinal" para pagamento parcial/valor final pago diferente do original; use "parcelas": N >= 2 para converter/atualizar série parcelada e propagar alterações às parcelas seguintes; use "clearObs": true para limpar observações):
     // { "type": "update", "rowIndex": 12, "data": { "date": "...", "anoMes": "YYYY-MM", "type": "...", "category": "...", "desc": "...", "amount": 123.45, "paidAmount": 0, "status": "...", "obs": "...", "clearObs": false, "gastoFixo": false, "recorrencia": false, "parcelas": 0 } }
     // Para DESATIVAR:
@@ -462,7 +462,7 @@ REGRAS DA BASE DE DADOS ATUAL:
 - Gestão de Observações ("obs" e "clearObs"): múltiplas observações no mesmo item ficam separadas por " | ". Para limpar todas as observações anteriores de um lançamento, envie "clearObs": true (ou "obs": ""). Para editar ou excluir apenas uma observação específica da lista, envie em "obs" o texto atualizado mantendo apenas as observações que devem permanecer separadas por " | ".
 - Replicação e próximo mês de itens com vencimento deslocado: sempre que replicar ou projetar um lançamento existente para o próximo mês (ex: "lança essa conta pro mês que vem"), avance "anoMes" em +1 mês (virando o ano quando passar de Dezembro para Janeiro) E avance "date" (Vencimento) em +1 mês a partir do vencimento atual do item (ex: competência Dezembro/2026 com vencimento 05/01/2027 passa para competência Janeiro/2027 com vencimento 05/02/2027).
 - Valores em aberto ("amount": 0): o sistema PERMITE registrar lançamentos com valor 0 quando o usuário ainda não sabe o valor (ex: conta de água/luz fixa sem valor definido ou boleto futuro sem valor). Nunca diga que um item pendente com "valorOriginal": 0 custa "grátis" — trate como valor em aberto / a definir.
-- "diferenca" = "valorOriginal - valorFinal" (calculada automaticamente pelo sistema). Em pagamentos parciais de despesa (ex: "paguei 100 da conta de 300"), use "update" com "paidAmount": 100 e "status": "Pendente" (mantendo o valor original para abater o saldo). Se a conta estava com "valorOriginal": 0 e foi paga agora (ex: "paguei a luz, deu 120"), use "update" com "status": "Pago" e "amount": 120.
+- "diferenca" = "valorOriginal - valorFinal" (calculada automaticamente pelo sistema; em despesas pendentes, "valor" é o saldo devedor restante). Em pagamentos parciais de despesa (ex: "paguei 100 da conta de 300"), use "update" com "paidAmount": 100 e "status": "Pendente" (o sistema soma ao "valorFinal" existente). Ao quitar o saldo restante de uma fatura/despesa já abatida parcialmente (ex: fatura de 1000 com 900 já em "valorFinal", usuário paga os 100 finais), use "update" com "status": "Pago" e "paidAmount": 100 (o sistema acumula em "valorFinal" = 1000 sem perder os 900 anteriores). Se o saldo devedor já for 0 (fatura zerada ou 100% abatida por depósitos), use "update" com "status": "Pago" (e "paidAmount": 0 se quiser explicitar); além disso, faturas de cartão com saldo devedor 0 na data de vencimento são quitadas automaticamente pelo app. Se a conta estava com "valorOriginal": 0 e foi paga com valor real agora (ex: "paguei a luz, deu 120"), use "update" com "status": "Pago" e "amount": 120.
 
 REGRAS PARA GASTOS E ABATIMENTOS NO CARTÃO DE CRÉDITO (EXCLUSIVO PARA CARTÃO DE CRÉDITO):
 - IMPORTANTE: As regras abaixo (itens filhos no extrato / "items" / "add_to_existing" com "isEntry") aplicam-se EXCLUSIVAMENTE a lançamentos de **Cartão de Crédito**. Lançamentos de outros tipos (despesas comuns, PIX, débito, contas fixas, receitas, pagamentos de outras contas) DEVEM seguir o registro normal diretamente na tabela principal ("Base_Dados") via "insert" ou "update".
@@ -474,7 +474,7 @@ REGRAS PARA GASTOS E ABATIMENTOS NO CARTÃO DE CRÉDITO (EXCLUSIVO PARA CARTÃO 
 - A cada inserção ou soma no cartão, preencha obrigatoriamente "items", "obsEntry" ou "obs" com o que foi gasto.
 - Se o usuário colar um extrato/fatura de cartão com várias linhas (data, estabelecimento, valor), extraia todos os itens e lance automaticamente no extrato do cartão correspondente (perguntando apenas se não souber qual é o cartão).
 - Se o usuário informar assinatura/cobrança recorrente no cartão (ex: Netflix, Vivo, Spotify), preencha "recorrente": true e "qtdRecorrencia": 0 no item do cartão. Se informar compra parcelada em X vezes (ex: "em 3x", "parcelado em 10x"), informe o valor de UMA parcela em "addAmount"/"amount", "recorrente": true e "qtdRecorrencia": X (o sistema lançará automaticamente todas as X parcelas nas faturas corretas e respeitará o dia de fechamento configurado no cartão).
-- PAGAMENTO ANTECIPADO / ABATIMENTO / ESTORNO NO CARTÃO: se o usuário informar que fez um pagamento antecipado, adiantamento, abatimento ou recebeu estorno em um cartão de crédito, NÃO crie uma nova linha na tabela principal ("insert"). Procure a fatura pendente do cartão em "despesasPendentes" e use "add_to_existing" com o "rowIndex" dela, "isEntry": true, "addAmount" com o valor pago/abatido, "date" (DD/MM/YYYY) e "obsEntry" descrevendo (ex: "Pagamento antecipado"). O sistema gravará como valor negativo no extrato e reduzirá o total da fatura automaticamente.
+- DEPÓSITO / PAGAMENTO ANTECIPADO / ABATIMENTO / ESTORNO NO CARTÃO: se o usuário informar que fez um depósito no cartão, pagamento antecipado, adiantamento, abatimento ou recebeu estorno em um cartão de crédito, NÃO crie uma nova linha na tabela principal ("insert"). Procure a fatura pendente do cartão em "despesasPendentes" e use "add_to_existing" com o "rowIndex" dela, "isEntry": true, "addAmount" com o valor depositado/abatido, "date" (DD/MM/YYYY) e "obsEntry" descrevendo (ex: "Depósito / Pagamento antecipado"). O sistema gravará como valor negativo no extrato, manterá o total real das compras em "Valor_Original" e somará o depósito em "Valor_Final", reduzindo automaticamente o saldo devedor ("diferenca") sem distorcer a despesa real do cartão.
 
 Se o usuário apenas fizer uma pergunta, pedir uma explicação, tirar dúvidas ou solicitar sugestões/análises, retorne "actions": [] e formate o texto de "reply" em Markdown bem organizado (use títulos ###, negrito **...**, listas com - ou 1., e quebras de linha para facilitar a leitura).
 Entenda valores em reais (R$), se é entrada (Receita) ou saída (Despesa), escolha a categoria mais adequada dentre as existentes (ou crie uma coerente se não houver), preencha observações quando relevante, identifique se já foi pago ou está pendente, e se é valor fixo ou recorrente.`;
@@ -926,8 +926,8 @@ async function executeAiActions(actions) {
       let valOrig = (isSettledStatus || hasPaidInput) && existing.valOrig > 0
         ? (d.amount !== undefined && d.amount !== existing.amount ? amountNum : existing.valOrig)
         : amountNum;
-      let valFinal = '';
-      let dataPag = '';
+      let valFinal = existing.valFinal > 0 ? existing.valFinal : '';
+      let dataPag = existing.dataPagamento || '';
       let finalObs = d.clearObs === true ? (d.obs ? String(d.obs) : '') : (d.obs ?? existing.obs);
 
       if (hasPaidInput && !isSettledStatus && tipoSheet === 'Saída' && valOrig > 0) {
@@ -949,10 +949,19 @@ async function executeAiActions(actions) {
           }
         }
       } else if (isSettledStatus) {
+        const prevPaid = tipoSheet === 'Saída' && existing.valFinal > 0 ? existing.valFinal : 0;
         valOrig = existing.valOrig > 0 && d.amount === undefined ? existing.valOrig : amountNum;
-        valFinal = d.valFinal !== undefined
-          ? parseAiAmount(d.valFinal)
-          : (d.paidAmount !== undefined ? parseAiAmount(d.paidAmount) : amountNum);
+        if (d.valFinal !== undefined) {
+          valFinal = parseAiAmount(d.valFinal);
+        } else if (d.paidAmount !== undefined) {
+          const paidNow = Math.max(0, parseAiAmount(d.paidAmount));
+          const remainingBeforePay = Math.max(0, Number((valOrig - prevPaid).toFixed(2)));
+          valFinal = prevPaid > 0 && paidNow <= remainingBeforePay + 0.01
+            ? Number((prevPaid + paidNow).toFixed(2))
+            : paidNow;
+        } else {
+          valFinal = prevPaid > 0 ? Math.max(prevPaid, valOrig) : amountNum;
+        }
         dataPag = existing.dataPagamento || brDate;
       }
 
@@ -2893,7 +2902,7 @@ OBJETIVO DA ANÁLISE:
 2. Quando houver pagamentos ou recebimentos antecipados em "pagamentosAntecipadosJanela", "recebimentosAntecipadosJanela", "despesasDetalhadasAtual" ("pagamentoAntecipado": true) ou "entradasAtuais" ("recebimentoAntecipado": true), explique que o valor já entrou ou saiu do saldo no mês efetivo ("periodoCaixa" / "dataPagamento") referente à competência futura ("periodoCompetencia").
 3. Destaque eventuais débitos atrasados de meses anteriores ("atrasado": true em "pendentesAtual") e o impacto dos "proximos3Meses".
 4. Quando uma entrada pendente em "entradasAtuais" estiver com valor 0, use "padroesEntradas" para estimar valor e dia real de recebimento. Quando uma despesa em "pendentesAtual" ou "despesasDetalhadasAtual" estiver com "valorEmAberto": true, use "padroesSaidas" para estimar e lembre o usuário de atualizar quando o boleto chegar.
-5. Considere "diaFechamento" e "dataVencimento" das faturas e cite compras/parcelas específicas de "extratoCartao" quando relevantes.
+5. Considere "diaFechamento" e "dataVencimento" das faturas e cite compras/parcelas específicas de "extratoCartao" quando relevantes. Em faturas de cartão, "valorPrevisto"/"valorOriginal" representa o total real de compras, "valorPago" inclui depósitos/abatimentos já feitos no extrato e "valorRestante" é o saldo devedor (faturas com "valorRestante": 0 são quitadas automaticamente no vencimento).
 
 REGRAS DE RESPOSTA (JSON ESTRITO):
 Retorne APENAS um JSON válido com:
