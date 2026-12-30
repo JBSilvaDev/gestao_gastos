@@ -590,7 +590,7 @@ function renderHomeAiInsights(data, ctx = null) {
         const label = badgeLabels[safeType] || 'Sugestão';
         const titleHtml = m?.titulo ? `<strong>${escapeAiHtml(m.titulo)}</strong>` : '';
         return `
-          <div class="ai-insight-item">
+          <div class="ai-insight-item is-${safeType}">
             <div class="ai-insight-item-head">
               <span class="ai-insight-badge is-${safeType}">${label}</span>
               ${titleHtml}
