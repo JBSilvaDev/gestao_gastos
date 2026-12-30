@@ -2746,7 +2746,7 @@ function buildHomeInsightsContext() {
   const saldoAcumuladoFinalEstimado = Number((saldoAtual + entradasPrevistasRestantes - saidasPendentes).toFixed(2));
 
   const extractCount = Array.isArray(cardExtractItems) ? cardExtractItems.length : 0;
-  const fingerprint = `15m-v5|${currentPeriod}|${activeTxs.length}|${saldoAtual}|${atualResumo.receitasRealizadas}|${atualResumo.despesasRealizadas}|${saidasPendentes}|${extractCount}`;
+  const fingerprint = `15m-v8|${currentPeriod}|${activeTxs.length}|${saldoAtual}|${atualResumo.receitasRealizadas}|${atualResumo.despesasRealizadas}|${saidasPendentes}|${extractCount}`;
   const periodLabel = formatInsightsPeriodLabel(currentPeriod || 'Todos');
 
   return {
@@ -2841,15 +2841,33 @@ function renderHomeAiInsights(data, ctx = null) {
     ? `<div class="ai-insights-projection">
         <div class="ai-insights-proj-title"><strong>${escapeAiHtml(headerLabel)}</strong></div>
         ${forecastGridHtml}
-        ${data?.resumoProjecao ? `<p class="ai-insights-proj-text">${escapeAiHtml(data.resumoProjecao)}</p>` : ''}
+        ${data?.resumoProjecao ? `<div class="ai-insights-proj-text">${renderAiMarkdown(data.resumoProjecao)}</div>` : ''}
       </div>`
     : '';
 
-  const messages = Array.isArray(data?.mensagens) ? data.mensagens : [];
+  const rawMessages = Array.isArray(data?.mensagens) ? data.mensagens : [];
+  const normalizeType = (t) => {
+    const raw = String(t || 'sugestao').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+    return raw === 'critica' || raw === 'aviso' || raw === 'sugestao' ? raw : 'sugestao';
+  };
+  const emptyFallbacks = {
+    critica: { tipo: 'critica', titulo: 'Sem críticas no período', texto: 'Não há críticas identificadas para o período analisado.' },
+    aviso: { tipo: 'aviso', titulo: 'Sem avisos no período', texto: 'Não há avisos relevantes identificados para o período analisado.' },
+    sugestao: { tipo: 'sugestao', titulo: 'Sem sugestões no período', texto: 'Não há sugestões adicionais necessárias para o período analisado.' },
+  };
+  const byType = { critica: [], aviso: [], sugestao: [] };
+  for (const m of rawMessages) {
+    const safeType = normalizeType(m?.tipo);
+    if (byType[safeType].length < 2) {
+      byType[safeType].push({ ...m, tipo: safeType });
+    }
+  }
+  const messages = ['critica', 'aviso', 'sugestao'].flatMap((type) =>
+    byType[type].length > 0 ? byType[type] : [emptyFallbacks[type]]
+  );
   const listHtml = messages.length > 0
     ? `<div class="ai-insights-list">${messages.map((m) => {
-        const rawType = String(m?.tipo || 'sugestao').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-        const safeType = rawType === 'critica' || rawType === 'aviso' || rawType === 'sugestao' ? rawType : 'sugestao';
+        const safeType = m.tipo;
         const label = badgeLabels[safeType] || 'Sugestão';
         const titleHtml = m?.titulo ? `<strong>${escapeAiHtml(m.titulo)}</strong>` : '';
         return `
@@ -2858,7 +2876,7 @@ function renderHomeAiInsights(data, ctx = null) {
               <span class="ai-insight-badge is-${safeType}">${label}</span>
               ${titleHtml}
             </div>
-            <p>${escapeAiHtml(m?.texto || '')}</p>
+            <div class="ai-insight-item-body">${renderAiMarkdown(m?.texto || '')}</div>
           </div>
         `;
       }).join('')}</div>`
@@ -2932,16 +2950,20 @@ OBJETIVO DA ANÁLISE:
 REGRAS DE RESPOSTA (JSON ESTRITO):
 Retorne APENAS um JSON válido com:
 {
-  "resumoProjecao": "1 frase curta resumindo o cenário real: saldo acumulado estimado e se o resultado do mês fecha positivo ou negativo frente às médias fixa e pontual.",
+  "resumoProjecao": "1 frase curta resumindo o cenário real com **negrito** nos valores principais (saldo acumulado estimado, resultado do mês e médias fixa/pontual).",
   "mensagens": [
     {
       "tipo": "critica" | "aviso" | "sugestao",
       "titulo": "Título curto (2 a 5 palavras)",
-      "texto": "Mensagem objetiva, citando valores em R$, datas de entrada/saída, pagamentos antecipados e diferença entre resultado mensal e saldo acumulado."
+      "texto": "1 linha curta de resumo seguida de 2 a 4 tópicos com '- ' separados por \\n, destacando valores em **R$ ...**, datas e itens relevantes em **negrito**. Sem parágrafos longos."
     }
   ]
 }
-Gere de 2 a 4 mensagens variadas (conforme os dados reais — use "critica" apenas para problemas reais, não para saldo acumulado confortável com déficit mensal pontual). Seja específico aos números e datas fornecidos.`;
+Inclua OBRIGATORIAMENTE os 3 tipos ("critica", "aviso" e "sugestao"), com no mínimo 1 e no máximo 2 mensagens de cada tipo:
+- "critica" (1 a 2): apenas para problemas reais de caixa, atraso ou risco imediato (não use para saldo acumulado confortável com déficit mensal pontual). Se não houver nada a criticar, retorne 1 card de "critica" informando que não há críticas no período analisado.
+- "aviso" (1 a 2): para fatos/alertas relevantes (ex.: gastos acima da média, impacto de pagamento antecipado no caixa, vencimentos próximos). Se não houver nada a avisar, retorne 1 card de "aviso" informando que não há avisos no período analisado.
+- "sugestao" (1 a 2): OBRIGATÓRIO conter uma recomendação prática e acionável (o que o usuário deve fazer, ajustar, reservar ou revisar nos próximos dias/meses) — NUNCA use "sugestao" apenas para relatar algo que já aconteceu sem propor uma ação. Se não houver nada a sugerir, retorne 1 card de "sugestao" informando que não há sugestões no período analisado.
+Seja específico aos números e datas fornecidos e priorize leitura rápida com tópicos curtos.`;
 
   try {
     const { parsed } = await requestGeminiJson({

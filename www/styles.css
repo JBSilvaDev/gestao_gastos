@@ -712,7 +712,44 @@ textarea:focus-visible {
 .ai-insights-proj-text {
   margin: 0;
   font-size: 13px;
+  line-height: 1.5;
   color: var(--text);
+}
+
+.ai-insights-proj-text p,
+.ai-insight-item-body p {
+  margin: 0;
+}
+
+.ai-insights-proj-text p + p,
+.ai-insights-proj-text p + ul,
+.ai-insights-proj-text ul + p,
+.ai-insight-item-body p + p,
+.ai-insight-item-body p + ul,
+.ai-insight-item-body ul + p {
+  margin-top: 6px;
+}
+
+.ai-insights-proj-text ul,
+.ai-insight-item-body ul,
+.ai-insights-proj-text ol,
+.ai-insight-item-body ol {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ai-insights-proj-text li,
+.ai-insight-item-body li {
+  line-height: 1.45;
+}
+
+.ai-insights-proj-text strong,
+.ai-insight-item-body strong {
+  color: var(--text);
+  font-weight: 600;
 }
 
 .ai-insights-list {
@@ -771,10 +808,11 @@ textarea:focus-visible {
   color: var(--seg-income-text);
 }
 
-.ai-insight-item p {
+.ai-insight-item p,
+.ai-insight-item-body {
   font-size: 13px;
   color: var(--muted);
-  line-height: 1.45;
+  line-height: 1.5;
   margin: 0;
 }
 
