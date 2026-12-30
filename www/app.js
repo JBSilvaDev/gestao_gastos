@@ -358,6 +358,14 @@ const txDesc = document.getElementById('tx-desc');
 const txCategory = document.getElementById('tx-category');
 const txCategoryNew = document.getElementById('tx-category-new');
 const txAmount = document.getElementById('tx-amount');
+const txAmountCalcBtn = document.getElementById('tx-amount-calc-btn');
+const txAmountCalcPanel = document.getElementById('tx-amount-calc-panel');
+const txCalcCloseBtn = document.getElementById('tx-calc-close-btn');
+const txCalcDeltaInput = document.getElementById('tx-calc-delta');
+const txCalcApplyBtn = document.getElementById('tx-calc-apply-btn');
+const txCalcPreviewEl = document.getElementById('tx-calc-preview');
+const txCalcOpButtons = [...document.querySelectorAll('.amount-calc-op')];
+let txCalcOperation = '+';
 const txObs = document.getElementById('tx-obs');
 const txObsClearBtn = document.getElementById('tx-obs-clear-btn');
 const txDescCatRow = document.getElementById('tx-desc-cat-row');
@@ -1856,6 +1864,100 @@ function updateCreditCardFormState() {
   }
 }
 
+function updateAmountCalcPreview() {
+  if (!txCalcPreviewEl) return;
+  const current = Math.max(0, parseBRL(txAmount.value));
+  const delta = Math.max(0, parseBRL(txCalcDeltaInput?.value));
+  const next = txCalcOperation === '-'
+    ? Number((current - delta).toFixed(2))
+    : Number((current + delta).toFixed(2));
+  const opSymbol = txCalcOperation === '-' ? '−' : '+';
+  txCalcPreviewEl.classList.toggle('is-error', next < 0);
+  if (next < 0) {
+    txCalcPreviewEl.textContent = `${formatBRL(current)} ${opSymbol} ${formatBRL(delta)} = ${formatBRL(next)} (não pode ficar negativo)`;
+  } else {
+    txCalcPreviewEl.textContent = `${formatBRL(current)} ${opSymbol} ${formatBRL(delta)} = ${formatBRL(next)}`;
+  }
+}
+
+function closeAmountCalcPanel() {
+  if (txAmountCalcPanel) txAmountCalcPanel.classList.add('hidden');
+  if (txAmountCalcBtn) txAmountCalcBtn.classList.remove('is-active');
+  if (txCalcDeltaInput) txCalcDeltaInput.value = '';
+  if (txCalcPreviewEl) {
+    txCalcPreviewEl.textContent = '';
+    txCalcPreviewEl.classList.remove('is-error');
+  }
+}
+
+function applyAmountCalcAdjustment() {
+  const current = Math.max(0, parseBRL(txAmount.value));
+  const delta = Math.max(0, parseBRL(txCalcDeltaInput?.value));
+  if (!delta) {
+    closeAmountCalcPanel();
+    return;
+  }
+  const next = txCalcOperation === '-'
+    ? Number((current - delta).toFixed(2))
+    : Number((current + delta).toFixed(2));
+  if (next < 0) {
+    updateAmountCalcPreview();
+    return;
+  }
+  txAmount.value = next.toFixed(2).replace('.', ',');
+  closeAmountCalcPanel();
+  txAmount.focus();
+}
+
+if (txAmountCalcBtn) {
+  txAmountCalcBtn.addEventListener('click', () => {
+    if (!txAmountCalcPanel) return;
+    const willOpen = txAmountCalcPanel.classList.contains('hidden');
+    if (willOpen) {
+      txAmountCalcPanel.classList.remove('hidden');
+      txAmountCalcBtn.classList.add('is-active');
+      updateAmountCalcPreview();
+      if (txCalcDeltaInput) txCalcDeltaInput.focus();
+    } else {
+      closeAmountCalcPanel();
+    }
+  });
+}
+
+if (txCalcCloseBtn) {
+  txCalcCloseBtn.addEventListener('click', closeAmountCalcPanel);
+}
+
+txCalcOpButtons.forEach((btn) => {
+  btn.addEventListener('click', () => {
+    txCalcOperation = btn.dataset.calcOp === '-' ? '-' : '+';
+    txCalcOpButtons.forEach((b) => b.classList.toggle('active', b === btn));
+    updateAmountCalcPreview();
+  });
+});
+
+if (txCalcDeltaInput) {
+  txCalcDeltaInput.addEventListener('input', updateAmountCalcPreview);
+  txCalcDeltaInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      applyAmountCalcAdjustment();
+    }
+  });
+}
+
+if (txAmount) {
+  txAmount.addEventListener('input', () => {
+    if (txAmountCalcPanel && !txAmountCalcPanel.classList.contains('hidden')) {
+      updateAmountCalcPreview();
+    }
+  });
+}
+
+if (txCalcApplyBtn) {
+  txCalcApplyBtn.addEventListener('click', applyAmountCalcAdjustment);
+}
+
 function startEdit(tx) {
   txRowIndex.value = tx.rowIndex;
   txRowIndex.dataset.uuid = tx.uuid || '';
@@ -1893,6 +1995,8 @@ function startEdit(tx) {
   txRecurring.checked = editInst ? false : Boolean(tx.recorrencia);
   toggleFixedVisibility();
   updateCreditCardFormState();
+  if (txAmountCalcBtn) txAmountCalcBtn.classList.remove('hidden');
+  closeAmountCalcPanel();
   formTitle.textContent = 'Editar Lançamento';
   btnCancelEdit.classList.remove('hidden');
   switchTab('form');
@@ -1912,6 +2016,8 @@ function resetForm() {
   txCategoryNew.required = false;
   toggleFixedVisibility();
   updateCreditCardFormState();
+  if (txAmountCalcBtn) txAmountCalcBtn.classList.add('hidden');
+  closeAmountCalcPanel();
   formTitle.textContent = 'Novo Lançamento';
   btnCancelEdit.classList.add('hidden');
 }

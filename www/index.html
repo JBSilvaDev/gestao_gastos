@@ -186,12 +186,46 @@
                 <div class="amount-input-wrap">
                   <span class="currency-prefix">R$</span>
                   <input type="text" id="tx-amount" inputmode="decimal" placeholder="0,00" />
+                  <button type="button" id="tx-amount-calc-btn" class="amount-calc-btn hidden" title="Somar ou subtrair valor" aria-label="Somar ou subtrair valor">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="4" y="2" width="16" height="20" rx="2"></rect>
+                      <line x1="8" y1="6" x2="16" y2="6"></line>
+                      <line x1="8" y1="10" x2="8" y2="10"></line>
+                      <line x1="12" y1="10" x2="12" y2="10"></line>
+                      <line x1="16" y1="10" x2="16" y2="10"></line>
+                      <line x1="8" y1="14" x2="8" y2="14"></line>
+                      <line x1="12" y1="14" x2="12" y2="14"></line>
+                      <line x1="16" y1="14" x2="16" y2="14"></line>
+                      <line x1="8" y1="18" x2="8" y2="18"></line>
+                      <line x1="12" y1="18" x2="12" y2="18"></line>
+                      <line x1="16" y1="18" x2="16" y2="18"></line>
+                    </svg>
+                  </button>
                 </div>
               </label>
               <label>
                 Vencimento
                 <input type="date" id="tx-date" required />
               </label>
+            </div>
+
+            <div id="tx-amount-calc-panel" class="amount-calc-panel hidden" aria-label="Calculadora de ajuste de valor">
+              <div class="amount-calc-header">
+                <span class="amount-calc-title">Ajustar valor atual</span>
+                <button type="button" id="tx-calc-close-btn" class="amount-calc-close" aria-label="Fechar calculadora">✕</button>
+              </div>
+              <div class="amount-calc-controls">
+                <div class="amount-calc-ops" role="group" aria-label="Operação">
+                  <button type="button" class="amount-calc-op active" data-calc-op="+">+ Somar</button>
+                  <button type="button" class="amount-calc-op" data-calc-op="-">− Subtrair</button>
+                </div>
+                <div class="amount-input-wrap amount-calc-input-wrap">
+                  <span class="currency-prefix">R$</span>
+                  <input type="text" id="tx-calc-delta" inputmode="decimal" placeholder="0,00" />
+                </div>
+                <button type="button" id="tx-calc-apply-btn" class="btn-primary amount-calc-apply">Aplicar</button>
+              </div>
+              <p id="tx-calc-preview" class="amount-calc-preview"></p>
             </div>
 
             <div class="form-row" id="tx-desc-cat-row">
