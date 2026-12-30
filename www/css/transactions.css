@@ -470,6 +470,14 @@
   justify-content: space-between;
 }
 
+#tab-transactions {
+  font-size: 15px;
+}
+
+.transactions-content {
+  min-width: 0;
+}
+
 .status-msg {
   font-size: 13px;
   color: var(--muted);

@@ -74,7 +74,6 @@ const EYE_CLOSED_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="no
 function updateEyeIcons() {
   const svg = hideValues ? EYE_CLOSED_SVG : EYE_OPEN_SVG;
   btnToggleEye.innerHTML = svg;
-  btnToggleEyeTx.innerHTML = svg;
   btnToggleEyeTopbar.innerHTML = svg;
   btnToggleEyeTopbar.setAttribute('aria-label', hideValues ? 'Mostrar valores' : 'Ocultar valores');
   btnToggleEyeTopbar.title = hideValues ? 'Mostrar valores' : 'Ocultar valores';
@@ -108,7 +107,6 @@ if (btnThemeToggle) {
 
 updateEyeIcons();
 btnToggleEye.addEventListener('click', toggleHideValues);
-btnToggleEyeTx.addEventListener('click', toggleHideValues);
 btnToggleEyeTopbar.addEventListener('click', toggleHideValues);
 periodBtn.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -271,7 +269,7 @@ function initGlobalButtonGuard() {
 
       const btn = e.target?.closest?.('button');
       if (!btn || btn.disabled) return;
-      if (btn.matches('.ai-audio-play-btn, .ai-audio-speed-btn, #btn-toggle-eye, #btn-toggle-eye-tx, #btn-toggle-eye-topbar')) return;
+      if (btn.matches('.ai-audio-play-btn, .ai-audio-speed-btn, #btn-toggle-eye, #btn-toggle-eye-topbar')) return;
 
       const last = Number(btn.dataset.lastClickAt || 0);
       if (last && now - last < 500) {
@@ -295,7 +293,9 @@ function updateBalanceTopbarState() {
   const fixedSummaryTab = currentTab === 'transactions' || currentTab === 'ai';
   const showSummary = fixedSummaryTab || (currentTab === 'dashboard' && window.scrollY > 110);
   topbarEl.classList.toggle('has-balance-summary', showSummary);
+  topbarEl.classList.toggle('has-transactions', currentTab === 'transactions');
   appScreenEl?.classList.toggle('has-fixed-balance-summary', fixedSummaryTab);
+  appScreenEl?.classList.toggle('has-fixed-transaction-toolbar', currentTab === 'transactions');
   const bottom = topbarEl.getBoundingClientRect().bottom;
   if (bottom > 0) {
     appScreenEl?.style.setProperty('--topbar-mask-h', `${Math.max(0, bottom - 1)}px`);

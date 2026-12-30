@@ -33,7 +33,7 @@ const CHART_COLORS = ['#f59e0b', '#8b5cf6', '#ef4444', '#3b82f6', '#ec4899', '#1
       if (!wrapped) {
         wrapped = function (e) {
           if (type === 'click' && this instanceof HTMLButtonElement) {
-            if (this.matches('.ai-audio-play-btn, .ai-audio-speed-btn, #btn-toggle-eye, #btn-toggle-eye-tx')) {
+            if (this.matches('.ai-audio-play-btn, .ai-audio-speed-btn, #btn-toggle-eye, #btn-toggle-eye-topbar')) {
               return listener.call(this, e);
             }
             if (this._asyncBusy) return;
@@ -117,7 +117,6 @@ const btnGoogleLogin = document.getElementById('btn-google-login');
 const btnLogout = document.getElementById('btn-logout');
 const btnThemeToggle = document.getElementById('btn-theme-toggle');
 const btnToggleEye = document.getElementById('btn-toggle-eye');
-const btnToggleEyeTx = document.getElementById('btn-toggle-eye-tx');
 const btnToggleEyeTopbar = document.getElementById('btn-toggle-eye-topbar');
 const loginError = document.getElementById('login-error');
 const userEmailEl = document.getElementById('user-email');

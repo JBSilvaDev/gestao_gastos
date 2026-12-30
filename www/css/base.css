@@ -360,6 +360,24 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.topbar-transactions {
+  display: none;
+}
+
+.topbar.has-transactions .topbar-transactions {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.topbar-transactions h3 { margin: 0; font-size: 14px; }
+.topbar-transactions .filter-select { padding: 5px 9px; font-size: 12px; }
+
 .topbar-balance-item {
   display: flex;
   flex-direction: column;
@@ -431,6 +449,10 @@ body {
 
 .app-screen.has-fixed-balance-summary {
   padding-top: calc(128px + env(safe-area-inset-top));
+}
+
+.app-screen.has-fixed-transaction-toolbar {
+  padding-top: calc(140px + env(safe-area-inset-top));
 }
 
 .container {
