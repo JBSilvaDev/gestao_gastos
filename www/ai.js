@@ -23,6 +23,21 @@ const AI_MODELS = [
 ];
 
 const AI_PREFERRED_MODEL_STORAGE_KEY = 'gg_ai_preferred_model_id';
+const AI_PREFERRED_API_KEY_FP_STORAGE_KEY = 'gg_ai_preferred_api_key_fp';
+
+function getApiKeyFingerprint(apiKey) {
+  const s = String(apiKey || '').trim();
+  if (!s) return '';
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 0x01000193);
+    h2 = Math.imul(h2 ^ (ch + i), 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
 let lastSuccessfulModelId = (() => {
   try {
     return localStorage.getItem(AI_PREFERRED_MODEL_STORAGE_KEY) || '';
@@ -30,7 +45,13 @@ let lastSuccessfulModelId = (() => {
     return '';
   }
 })();
-let lastSuccessfulApiKey = '';
+let lastSuccessfulApiKeyFp = (() => {
+  try {
+    return localStorage.getItem(AI_PREFERRED_API_KEY_FP_STORAGE_KEY) || '';
+  } catch (_) {
+    return '';
+  }
+})();
 
 function getOrderedAiModels() {
   const startIdx = AI_MODELS.findIndex((m) => m.id === lastSuccessfulModelId);
@@ -39,10 +60,10 @@ function getOrderedAiModels() {
 }
 
 function getOrderedApiKeys(apiKeys) {
-  if (!Array.isArray(apiKeys) || apiKeys.length <= 1 || !lastSuccessfulApiKey) {
+  if (!Array.isArray(apiKeys) || apiKeys.length <= 1 || !lastSuccessfulApiKeyFp) {
     return Array.isArray(apiKeys) ? [...apiKeys] : [];
   }
-  const startIdx = apiKeys.indexOf(lastSuccessfulApiKey);
+  const startIdx = apiKeys.findIndex((k) => getApiKeyFingerprint(k) === lastSuccessfulApiKeyFp);
   if (startIdx <= 0) return [...apiKeys];
   return [...apiKeys.slice(startIdx), ...apiKeys.slice(0, startIdx)];
 }
@@ -497,6 +518,7 @@ async function requestGeminiJson({ systemPrompt, contents, onProgress = () => {}
       if (abortSignal?.aborted) throw createAiCancelledError();
       attempt += 1;
       const apiKey = orderedApiKeys[kIdx];
+      const origKeyNum = apiKeys.indexOf(apiKey) + 1;
       const stepMsg = `${model.label} • ${attempt}/${totalAttempts}`;
       onProgress(stepMsg);
 
@@ -531,7 +553,7 @@ async function requestGeminiJson({ systemPrompt, contents, onProgress = () => {}
 
         if (!response.ok) {
           const errText = await response.text().catch(() => '');
-          const errMsg = `${model.id} (chave #${kIdx + 1}): HTTP ${response.status} ${errText.slice(0, 120)}`;
+          const errMsg = `${model.id} (chave #${origKeyNum}): HTTP ${response.status} ${errText.slice(0, 120)}`;
           console.warn(`[AI] Falha: ${errMsg}`);
           errors.push(errMsg);
           if (response.status === 404) break;
@@ -541,7 +563,7 @@ async function requestGeminiJson({ systemPrompt, contents, onProgress = () => {}
         const result = await response.json();
         const rawText = result?.candidates?.[0]?.content?.parts?.[0]?.text;
         if (!rawText) {
-          const errMsg = `${model.id} (chave #${kIdx + 1}): resposta vazia`;
+          const errMsg = `${model.id} (chave #${origKeyNum}): resposta vazia`;
           console.warn(`[AI] Falha: ${errMsg}`, result);
           errors.push(errMsg);
           continue;
@@ -550,11 +572,12 @@ async function requestGeminiJson({ systemPrompt, contents, onProgress = () => {}
         const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
         const parsed = JSON.parse(cleaned);
         lastSuccessfulModelId = model.id;
-        lastSuccessfulApiKey = apiKey;
+        lastSuccessfulApiKeyFp = getApiKeyFingerprint(apiKey);
         try {
           localStorage.setItem(AI_PREFERRED_MODEL_STORAGE_KEY, model.id);
+          localStorage.setItem(AI_PREFERRED_API_KEY_FP_STORAGE_KEY, lastSuccessfulApiKeyFp);
         } catch (_) {}
-        console.log(`[AI] Sucesso com ${model.label}!`, parsed);
+        console.log(`[AI] Sucesso com ${model.label} (chave #${origKeyNum})!`, parsed);
         return { parsed, modelUsed: model.label };
       } catch (err) {
         clearTimeout(timeoutId);
@@ -563,7 +586,7 @@ async function requestGeminiJson({ systemPrompt, contents, onProgress = () => {}
           throw createAiCancelledError();
         }
         const msg = err.name === 'AbortError' ? 'Timeout (45s)' : err.message;
-        const errMsg = `${model.id} (chave #${kIdx + 1}): ${msg}`;
+        const errMsg = `${model.id} (chave #${origKeyNum}): ${msg}`;
         console.warn(`[AI] Erro: ${errMsg}`);
         errors.push(errMsg);
       }
@@ -2279,8 +2302,10 @@ function getHomeAiWeekKey(date = new Date()) {
 function resetHomeAiInsights() {
   lastHomeAiWeekKey = '';
   lastHomeAiData = null;
+  lastSuccessfulApiKeyFp = '';
   try {
     localStorage.removeItem(getHomeAiStorageKey());
+    localStorage.removeItem(AI_PREFERRED_API_KEY_FP_STORAGE_KEY);
   } catch (_) {}
   const container = document.getElementById('ai-home-insights');
   if (container) {
