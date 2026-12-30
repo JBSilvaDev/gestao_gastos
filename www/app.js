@@ -2310,8 +2310,8 @@ async function autoSettleZeroCardInvoices(allTransactions) {
   const nowBr = formatNowBr();
   const batchData = [];
   for (const tx of eligible) {
-    const paymentDateBr = tx.date;
     const settledValFinal = Math.max(0, Number(Number(tx.valFinal || 0).toFixed(2)));
+    const paymentDateBr = tx.date;
     batchData.push(
       { range: `${SHEET_NAME}!H${tx.rowIndex}`, values: [[Math.max(0, Number(Number(tx.valOrig || 0).toFixed(2)))]] },
       { range: `${SHEET_NAME}!I${tx.rowIndex}`, values: [[settledValFinal]] },
@@ -2379,9 +2379,12 @@ function informPayment(tx) {
   }
 
   const todayIso = getLocalIsoDate();
+  const dueIso = toInputDate(tx.date);
+  const hasPastOrTodayDue = /^\d{4}-\d{2}-\d{2}$/.test(dueIso) && dueIso <= todayIso;
+  paymentDateInput.max = todayIso;
   paymentDateInput.value = tx.dataPagamento
     ? toInputDate(tx.dataPagamento)
-    : (toInputDate(tx.date) || todayIso);
+    : (hasPastOrTodayDue ? dueIso : todayIso);
 
   if (tx.gastoFixo && tx.valOrig > 0) {
     paymentAmountGroup.classList.add('hidden');
@@ -2411,8 +2414,14 @@ paymentForm.addEventListener('submit', async (e) => {
 
   const tx = activePaymentTx;
   const isoDate = paymentDateInput.value;
+  const todayIso = getLocalIsoDate();
   if (!isoDate) {
     paymentError.textContent = 'Informe uma data válida.';
+    paymentError.classList.remove('hidden');
+    return;
+  }
+  if (isoDate > todayIso) {
+    paymentError.textContent = 'A data de pagamento deve ser a data atual ou anterior.';
     paymentError.classList.remove('hidden');
     return;
   }
