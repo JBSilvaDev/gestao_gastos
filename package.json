@@ -2,9 +2,9 @@
   "name": "inteligencia-de-bolso",
   "version": "1.2.1",
   "description": "Aplicativo Inteligência de Bolso com Capacitor",
-  "main": "www/app.js",
+  "main": "www/js/config.js",
   "scripts": {
-    "build": "node -c www/app.js && node -c www/ai.js && npx @capacitor/cli copy android",
+    "build": "node -e \"const fs=require('fs'),cp=require('child_process');['www/js','www/js/ai'].forEach(d=>fs.readdirSync(d).filter(f=>f.endsWith('.js')).forEach(f=>cp.execFileSync(process.execPath,['-c',d+'/'+f],{stdio:'inherit'})))\" && npx @capacitor/cli copy android",
     "cap:sync": "npx @capacitor/cli copy android",
     "cap:open": "npx @capacitor/cli open android"
   },

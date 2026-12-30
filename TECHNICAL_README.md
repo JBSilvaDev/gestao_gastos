@@ -19,7 +19,7 @@ flowchart TD
         F --> G[Renderizador de UI - Dashboard / Transações / Sobre]
         F --> H[Replicação Base e Extrato de Cartão]
         F --> I[Módulo de Pagamentos / Quitação / Parcial]
-        F --> J[Assistente de IA & Insights 12m - ai.js]
+        F --> J[Assistente de IA & Insights 12m - js/ai/]
     end
 
     J -->|Busca Chaves| K[(Aba API_Keys)]
@@ -34,9 +34,25 @@ flowchart TD
 
 - `www/`: código-fonte web do aplicativo (`webDir` do Capacitor).
   - `www/index.html`: layout responsivo, modais, navegação por abas (Dashboard, Transações, Formulário, IA, Sobre) e scripts CDN (Google GSI, Chart.js 4.4.7).
-  - `www/app.js`: lógica de autenticação (GSI web e `SocialLogin` / `BiometricAuthNative` nativos), integração com Google Sheets API v4, extrato e recorrência/parcelamento de cartão, gráficos Chart.js e gerenciamento de transações.
-  - `www/ai.js`: módulo de inteligência artificial financeira (chat multimodal + insights da tela inicial com projeção de 12 meses), busca de chaves na aba `API_Keys`, fallback entre modelos Gemini e execução automática de ações estruturadas.
-  - `www/styles.css`: estilos de UI, tema claro (`:root`) e escuro (`[data-theme="dark"]`) com tokens semânticos de contraste, cards de insights, menu do usuário, botões, modais e componentes responsivos.
+  - `www/js/`: módulos JavaScript do aplicativo carregados em escopo global via `<script>` sequencial (sem bundler):
+    - `config.js`: constantes globais, chaves de `localStorage`, estado compartilhado e referências do DOM.
+    - `utils.js`: formatação BRL, datas, períodos, categorias, status e helpers de parcelas/extratos.
+    - `charts.js`: gráfico de pizza 3D interativo, Chart.js, resumo financeiro e modal de detalhes por categoria.
+    - `sheets.js`: integração com Google Sheets API v4 (`Base_Dados` e `Extrato_Cartao`) e replicação automática de recorrências/parcelas.
+    - `transactions.js`: listagem de transações, formulário de cadastro/edição, quitação/pagamento parcial e modal de extrato do cartão.
+    - `ui.js`: navegação por abas, tema claro/escuro, modo privacidade, gestos mobile, modal de planilha, tela Sobre e proteção de duplo clique.
+    - `auth.js`: autenticação Google OAuth (GSI web e `SocialLogin` nativo), biometria (`BiometricAuthNative`) e bootstrap no `load`.
+  - `www/js/ai/`: módulo de inteligência artificial financeira (chat multimodal + insights da tela inicial com projeção de 12 meses):
+    - `config.js`: visibilidade da aba IA, lista de modelos Gemini, ordenação de chaves (`API_Keys`) e persistência/TTL do chat.
+    - `gemini.js`: construção de contexto financeiro, system prompt e cliente Gemini JSON com fallback entre modelos e chaves.
+    - `actions.js`: executor de ações estruturadas na planilha (`insert`, `update`, `add_to_existing`, `deactivate`).
+    - `chat-ui.js`: renderizador Markdown, player de áudio estilo WhatsApp, gravação, reenvio e modal de chave de API.
+    - `insights.js`: projeção de 12 meses e renderização dos cards de insights na tela inicial.
+  - `www/css/`: folhas de estilo modulares carregadas no `index.html`:
+    - `base.css`: tokens de tema (`:root` e `[data-theme="dark"]`), reset, login, topbar e layout base.
+    - `dashboard.css`: hero card de saldo, gráficos e cards de seção.
+    - `transactions.css`: formulário, lista de transações, barra inferior e modais de pagamento/extrato.
+    - `ai.css`: chat do Assistente IA, player de áudio e tela Sobre.
   - `www/icon.svg`: ícone vetorial base utilizado como favicon web e como origem na geração dos ícones Android no CI.
 - `android/`: projeto nativo Android gerado e sincronizado pelo Capacitor.
 - `capacitor.config.json`: configurações do Capacitor (`appId: com.inteligenciadebolso.app`, `appName: Inteligência de Bolso`).
@@ -211,8 +227,8 @@ Ao importar o template `.xlsx` e convertê-lo para Google Sheets, alguns tipos/c
   - `ExampleInstrumentedTest.java`: testes instrumentados validando o `applicationId` da aplicação.
 
 ### Credenciais OAuth & Google Sheets
-- **Client ID Google OAuth**: configurado na constante `GOOGLE_CLIENT_ID` em `www/app.js`.
-- **ID e GID da Planilha**: `DEFAULT_SPREADSHEET_ID` (sobrescrito por `localStorage` `gg_spreadsheet_id`) e `SHEET_NAME = 'Base_Dados'` em `www/app.js`; o `sheetId` numérico da aba `Base_Dados` (`baseSheetGid`) é resolvido dinamicamente via `ensureBaseSheetGid()` para chamadas `insertDimension` em qualquer planilha.
+- **Client ID Google OAuth**: configurado na constante `GOOGLE_CLIENT_ID` em `www/js/config.js`.
+- **ID e GID da Planilha**: `DEFAULT_SPREADSHEET_ID` (sobrescrito por `localStorage` `gg_spreadsheet_id`) e `SHEET_NAME = 'Base_Dados'` em `www/js/config.js`; o `sheetId` numérico da aba `Base_Dados` (`baseSheetGid`) é resolvido dinamicamente via `ensureBaseSheetGid()` em `www/js/sheets.js` para chamadas `insertDimension` em qualquer planilha.
 - **Escopos Utilizados**: `https://www.googleapis.com/auth/spreadsheets`, `https://www.googleapis.com/auth/userinfo.email` e `https://www.googleapis.com/auth/userinfo.profile`.
 
 ---
@@ -223,7 +239,7 @@ Ao importar o template `.xlsx` e convertê-lo para Google Sheets, alguns tipos/c
 # Instalar dependências
 npm install
 
-# Validar sintaxe JS (app.js / ai.js) e copiar assets web para Android
+# Validar sintaxe de todos os módulos JS (www/js e www/js/ai) e copiar assets web para Android
 npm run build
 
 # Sincronizar assets web (www/) com a plataforma Android
@@ -241,7 +257,7 @@ O workflow `.github/workflows/build-apk.yml` é acionado automaticamente em `pus
 1. Utiliza `actions/checkout@v7`, `actions/setup-node@v7` (**Node.js 24**, exigido pelo `@capacitor/cli` v9) e `actions/setup-java@v6` (**JDK 21 Temurin**).
 2. Instala dependências com `npm install --legacy-peer-deps`.
 3. Aplica patch nos `build.gradle` de plugins em `node_modules` trocando `proguard-android.txt` por `proguard-android-optimize.txt` (compatibilidade com **Gradle 9**).
-4. Executa `npm run build` (`node -c www/app.js && node -c www/ai.js && npx @capacitor/cli copy android`).
+4. Executa `npm run build` (validação `node -c` em todos os arquivos de `www/js/` e `www/js/ai/` + `npx @capacitor/cli copy android`).
 5. Gera os ícones Android a partir de `www/icon.svg` usando `@resvg/resvg-js-cli` e `@capacitor/assets` (`--iconBackgroundColor '#030712'`).
 6. Executa `npx cap sync android`.
 7. Resolve a versão a partir do `package.json` (atual: `1.1.9`) definindo `VERSION_NAME`, `VERSION_CODE` (`${{ github.run_number }}`) e `RELEASE_TAG` (`v${APP_VERSION}`).
