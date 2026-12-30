@@ -187,10 +187,29 @@ function updateCreditCardFormState() {
   syncTypeSegment();
   const isEditing = Boolean(txRowIndex.value);
   const isExpense = txType.value === 'Despesa';
+  const selectedCategory =
+    txCategory.value === '__new__' ? txCategoryNew.value.trim() : txCategory.value.trim();
+  const isNewCardMode = !isEditing && isExpense && isCreditCardCategory(selectedCategory);
 
   if (txDescCatRow) {
     txDescCatRow.classList.remove('hidden');
   }
+  if (txAmountLabelText) {
+    txAmountLabelText.textContent = isNewCardMode ? 'Valor do Lançamento' : 'Valor';
+  }
+  if (txDescLabelText) {
+    txDescLabelText.textContent = isNewCardMode ? 'Nome do Cartão' : 'Descrição';
+  }
+  txDesc.placeholder = isNewCardMode
+    ? 'Ex: Nubank, Inter, Itaú...'
+    : 'Ex: Mercado, Salário...';
+  if (txCardItemRow) {
+    txCardItemRow.classList.toggle('hidden', !isNewCardMode);
+  }
+  if (!isNewCardMode && txCardItemDesc) {
+    txCardItemDesc.value = '';
+  }
+
   txDesc.required = true;
   txCategory.required = true;
   txCategoryNew.required = txCategory.value === '__new__';
@@ -388,7 +407,6 @@ async function saveTransaction(e) {
 
   const obsRaw = txObs.value.trim();
   const nowBr = formatNowBr();
-  const isCardMode = false;
 
   const categoryValue =
     txCategory.value === '__new__' ? txCategoryNew.value.trim() : txCategory.value.trim();
@@ -397,6 +415,14 @@ async function saveTransaction(e) {
   const brDate = toBrDate(iso);
   const rowIdx = Number(txRowIndex.value);
   const existingTx = rowIdx ? transactions.find((t) => t.rowIndex === rowIdx) : null;
+  const isCardMode = !existingTx && txType.value === 'Despesa' && isCreditCardCategory(categoryValue);
+  const cardItemDesc = (txCardItemDesc?.value || '').trim();
+
+  if (isCardMode && amountVal > 0 && !cardItemDesc) {
+    setStatus('Informe a descrição do lançamento no cartão (ex: Água).');
+    txCardItemDesc?.focus();
+    return;
+  }
   const filteredMonth = typeof selectedPeriod !== 'undefined' && /^\d{4}-\d{2}$/.test(selectedPeriod)
     ? selectedPeriod
     : '';
@@ -441,7 +467,7 @@ async function saveTransaction(e) {
   }
 
   const gastoFixo = txFixed.checked ? 'TRUE' : 'FALSE';
-  const recorrencia = txRecurring.checked ? 'TRUE' : 'FALSE';
+  const recorrencia = !isCardMode && txRecurring.checked ? 'TRUE' : 'FALSE';
 
   const isInstallmentMode = Boolean(txInstallment?.checked);
   let totalInstallments = 1;
@@ -556,7 +582,7 @@ async function saveTransaction(e) {
       }
       curAnoMes = getNextAnoMes(curAnoMes);
     }
-  } else if (!existingTx && isInstallmentMode) {
+  } else if (!existingTx && isInstallmentMode && !isCardMode) {
     const baseDesc = txDesc.value.trim().replace(/\s*\(\d+\/\d+\)\s*$/, '').trim();
     const existingPeriods = new Set(
       transactions.filter((t) => t.ativo && t.anoMes).map((t) => t.anoMes)
@@ -599,6 +625,8 @@ async function saveTransaction(e) {
       curAnoMes = getNextAnoMes(curAnoMes);
     }
   } else {
+    const initialValOrig = isCardMode && isInstallmentMode ? 0 : valOrig;
+    const initialDif = isCardMode && isInstallmentMode ? 0 : computeDiferenca(valOrig, valFinal);
     rowsToInsert = [[
       uuid,
       mesReferencia,
@@ -607,9 +635,9 @@ async function saveTransaction(e) {
       tipoPlanilha,
       categoryValue,
       txDesc.value.trim(),
-      valOrig,
+      initialValOrig,
       valFinal,
-      computeDiferenca(valOrig, valFinal),
+      initialDif,
       status,
       finalObs,
       gastoFixo,
@@ -717,13 +745,47 @@ async function saveTransaction(e) {
         { method: 'PUT', body: JSON.stringify({ values }) }
       );
 
-      if (isCardMode) {
-        await addCardExtractItem({
-          parentUuid: uuid,
-          date: brDate,
-          desc: obsRaw,
-          amount: amountVal,
-        });
+      if (isCardMode && (cardItemDesc || amountVal > 0)) {
+        const itemLabel = cardItemDesc || txDesc.value.trim();
+        if (isInstallmentMode) {
+          const createdParentTx = {
+            rowIndex: lastRow,
+            uuid,
+            anoMes,
+            mesReferencia,
+            ano: anoRef,
+            date: brDate,
+            type: 'Despesa',
+            category: categoryValue,
+            desc: txDesc.value.trim(),
+            valOrig: 0,
+            valFinal: 0,
+            diferenca: 0,
+            status: 'Pendente',
+            obs: '',
+            gastoFixo: txFixed.checked,
+            dataPagamento: '',
+            recorrente: false,
+            ativo: true,
+          };
+          transactions.push(createdParentTx);
+          await createInstallmentCardExtractItems(createdParentTx, {
+            brDate,
+            desc: itemLabel,
+            amount: amountVal,
+            totalInstallments,
+            fechamento: 0,
+          });
+        } else {
+          await addCardExtractItem({
+            parentUuid: uuid,
+            date: brDate,
+            desc: itemLabel,
+            amount: amountVal,
+            recorrente: Boolean(txRecurring?.checked),
+            qtdRecorrencia: 0,
+          });
+        }
       }
     }
     resetForm();
@@ -1140,8 +1202,19 @@ function renderViewExtract(tx) {
         const confirmed = await askDeleteConfirmation();
         if (!confirmed) return;
         const isSeriesItem = Boolean(item.uuid && (item.recorrente || item.qtdRecorrencia > 0));
+        const parentAnoMesByUuid = new Map();
+        for (const t of transactions) {
+          if (t.ativo && t.uuid) parentAnoMesByUuid.set(t.uuid, t.anoMes || '');
+        }
+        const currentAnoMes = tx.anoMes || parentAnoMesByUuid.get(item.parentUuid) || '';
         const itemsToDelete = isSeriesItem
-          ? cardExtractItems.filter((i) => i.uuid === item.uuid)
+          ? cardExtractItems.filter((i) => {
+              if (i.rowIndex === item.rowIndex) return true;
+              if (i.uuid !== item.uuid) return false;
+              if (!currentAnoMes) return true;
+              const pAnoMes = parentAnoMesByUuid.get(i.parentUuid) || '';
+              return !pAnoMes || pAnoMes >= currentAnoMes;
+            })
           : [item];
         const deleteRowSet = new Set(itemsToDelete.map((i) => i.rowIndex));
 
@@ -1813,6 +1886,7 @@ function askDeleteConfirmation() {
 async function deleteTransaction(rowIndex) {
   const confirmed = await askDeleteConfirmation();
   if (!confirmed) return;
+  const tx = transactions.find((t) => t.rowIndex === rowIndex) || null;
   setStatus('Excluindo...');
   try {
     const ativoRange = encodeURIComponent(`${SHEET_NAME}!P${rowIndex}`);
@@ -1826,6 +1900,50 @@ async function deleteTransaction(rowIndex) {
       `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${updatedRange}?valueInputOption=USER_ENTERED`,
       { method: 'PUT', body: JSON.stringify({ values: [[formatNowBr()]] }) }
     );
+
+    if (tx && isCreditCardCategory(tx.category) && tx.uuid) {
+      const directChildren = cardExtractItems.filter((i) => i.parentUuid === tx.uuid);
+      if (directChildren.length > 0) {
+        const parentAnoMesByUuid = new Map();
+        for (const t of transactions) {
+          if (t.ativo && t.uuid) parentAnoMesByUuid.set(t.uuid, t.anoMes || '');
+        }
+        const txAnoMes = tx.anoMes || '';
+        const deleteMap = new Map();
+        for (const child of directChildren) {
+          deleteMap.set(child.rowIndex, child);
+          const isSeries = Boolean(child.uuid && (child.recorrente || child.qtdRecorrencia > 0));
+          if (isSeries) {
+            for (const sib of cardExtractItems) {
+              if (sib.uuid !== child.uuid) continue;
+              const sibAnoMes = parentAnoMesByUuid.get(sib.parentUuid) || '';
+              if (!txAnoMes || !sibAnoMes || sibAnoMes >= txAnoMes) {
+                deleteMap.set(sib.rowIndex, sib);
+              }
+            }
+          }
+        }
+
+        const itemsToDelete = Array.from(deleteMap.values());
+        await deleteCardExtractItemsBatch(itemsToDelete);
+
+        const deleteRowSet = new Set(itemsToDelete.map((i) => i.rowIndex));
+        const otherParentUuids = new Set(
+          itemsToDelete
+            .map((i) => i.parentUuid)
+            .filter((pUuid) => pUuid && pUuid !== tx.uuid)
+        );
+        for (const pUuid of otherParentUuids) {
+          const otherParent = transactions.find((t) => t.ativo && t.uuid === pUuid);
+          if (!otherParent) continue;
+          const prevItems = cardItemsByParentUuid[pUuid] || [];
+          const nextItems = prevItems.filter((i) => !deleteRowSet.has(i.rowIndex));
+          const newValOrig = computeParentValOrigFromExtract(otherParent, prevItems, nextItems);
+          const newValFinal = computeParentValFinalFromExtract(otherParent, prevItems, nextItems);
+          await updateParentValOrig(otherParent, newValOrig, newValFinal);
+        }
+      }
+    }
 
     await loadTransactions();
   } catch (err) {
@@ -1852,7 +1970,11 @@ txCategory.addEventListener('change', () => {
   const isNew = txCategory.value === '__new__';
   txCategoryNew.classList.toggle('hidden', !isNew);
   txCategoryNew.required = isNew;
+  updateCreditCardFormState();
   if (isNew) txCategoryNew.focus();
+});
+txCategoryNew.addEventListener('input', () => {
+  updateCreditCardFormState();
 });
 txForm.addEventListener('submit', saveTransaction);
 if (txInstallment) {

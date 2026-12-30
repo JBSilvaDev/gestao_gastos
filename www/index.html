@@ -185,7 +185,7 @@
 
             <div class="form-row form-row-hero">
               <label class="amount-field">
-                Valor
+                <span id="tx-amount-label-text">Valor</span>
                 <div class="amount-input-wrap">
                   <span class="currency-prefix">R$</span>
                   <input type="text" id="tx-amount" inputmode="decimal" placeholder="0,00" />
@@ -233,7 +233,7 @@
 
             <div class="form-row" id="tx-desc-cat-row">
               <label id="tx-desc-label">
-                Descrição
+                <span id="tx-desc-label-text">Descrição</span>
                 <input type="text" id="tx-desc" placeholder="Ex: Mercado, Salário..." required />
               </label>
               <label id="tx-category-label">
@@ -243,6 +243,13 @@
                   <option value="__new__">+ Nova categoria...</option>
                 </select>
                 <input type="text" id="tx-category-new" class="hidden" placeholder="Nome da nova categoria" />
+              </label>
+            </div>
+
+            <div id="tx-card-item-row" class="form-row form-row-single hidden">
+              <label>
+                Lançamento no Cartão (Extrato)
+                <input type="text" id="tx-card-item-desc" placeholder="Ex: Água, Mercado, Farmácia..." />
               </label>
             </div>
 
