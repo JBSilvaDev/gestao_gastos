@@ -294,11 +294,13 @@ function updateBalanceTopbarState() {
   const showSummary = fixedSummaryTab || (currentTab === 'dashboard' && window.scrollY > 110);
   topbarEl.classList.toggle('has-balance-summary', showSummary);
   topbarEl.classList.toggle('has-transactions', currentTab === 'transactions');
+  topbarEl.classList.toggle('has-ai', currentTab === 'ai');
   appScreenEl?.classList.toggle('has-fixed-balance-summary', fixedSummaryTab);
   appScreenEl?.classList.toggle('has-fixed-transaction-toolbar', currentTab === 'transactions');
+  appScreenEl?.classList.toggle('has-fixed-ai-toolbar', currentTab === 'ai');
   const bottom = topbarEl.getBoundingClientRect().bottom;
   if (bottom > 0) {
-    appScreenEl?.style.setProperty('--topbar-mask-h', `${Math.max(0, bottom - 1)}px`);
+    appScreenEl?.style.setProperty('--topbar-mask-h', `${Math.max(0, Math.ceil(bottom))}px`);
   }
 }
 

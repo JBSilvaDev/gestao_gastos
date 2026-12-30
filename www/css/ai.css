@@ -7,7 +7,11 @@
 }
 
 .app-screen.has-fixed-balance-summary .ai-chat-card {
-  height: calc(100vh - 228px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  height: calc(100vh - 212px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+}
+
+.app-screen.has-fixed-ai-toolbar .ai-chat-card {
+  height: calc(100vh - 256px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 
 .ai-chat-header {
@@ -30,7 +34,9 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 6px 2px;
+  padding: 16px 2px 6px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 22px, #000 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 22px, #000 100%);
 }
 
 .ai-msg {

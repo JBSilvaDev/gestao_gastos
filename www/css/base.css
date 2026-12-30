@@ -375,6 +375,21 @@ body {
   padding-top: 8px;
 }
 
+.topbar-ai-actions { display: none; }
+
+.topbar.has-ai .topbar-ai-actions {
+  grid-column: 1 / -1;
+  grid-row: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+}
+
+.topbar-ai-actions h2 { margin: 0; font-size: 14px; }
+
 .topbar-transactions h3 { margin: 0; font-size: 14px; }
 .topbar-transactions .filter-select { padding: 5px 9px; font-size: 12px; }
 
@@ -453,6 +468,10 @@ body {
 
 .app-screen.has-fixed-transaction-toolbar {
   padding-top: calc(140px + env(safe-area-inset-top));
+}
+
+.app-screen.has-fixed-ai-toolbar {
+  padding-top: calc(156px + env(safe-area-inset-top));
 }
 
 .container {

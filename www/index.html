@@ -11,10 +11,10 @@
       document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
     })();
   </script>
-  <link rel="stylesheet" href="css/base.css?v=39" />
+  <link rel="stylesheet" href="css/base.css?v=44" />
   <link rel="stylesheet" href="css/dashboard.css?v=33" />
   <link rel="stylesheet" href="css/transactions.css?v=34" />
-  <link rel="stylesheet" href="css/ai.css?v=30" />
+  <link rel="stylesheet" href="css/ai.css?v=34" />
   <script src="https://accounts.google.com/gsi/client" async defer></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
 </head>
@@ -104,6 +104,10 @@
           <option value="Receita">Receitas</option>
           <option value="Despesa">Despesas</option>
         </select>
+      </div>
+      <div class="topbar-ai-actions">
+        <h2>Assistente IA</h2>
+        <button type="button" id="ai-clear-btn" class="btn-ghost btn-sm" title="Limpar conversa">Limpar</button>
       </div>
       <div class="topbar-actions">
         <button id="btn-theme-toggle" class="btn-icon" title="Mudar para tema claro" aria-label="Alternar tema claro/escuro" type="button">☀️</button>
@@ -322,13 +326,6 @@
       <!-- Tab: Assistente IA -->
       <div id="tab-ai" class="tab-view hidden">
         <section class="card ai-chat-card">
-          <div class="ai-chat-header">
-            <div>
-              <h2>Assistente IA</h2>
-              <small id="ai-model-badge" class="ai-model-badge">Fallback automático ativo</small>
-            </div>
-            <button type="button" id="ai-clear-btn" class="btn-ghost btn-sm" title="Limpar conversa">Limpar</button>
-          </div>
           <div id="ai-messages" class="ai-messages">
             <div class="ai-msg ai-msg-bot">
               Olá! Tenho acesso completo à sua planilha. Posso registrar gastos/receitas, alterar ou desativar lançamentos, tirar dúvidas e sugerir ações financeiras. Como posso ajudar?
@@ -615,7 +612,7 @@
   <script src="js/charts.js?v=30"></script>
   <script src="js/sheets.js?v=29"></script>
   <script src="js/transactions.js?v=29"></script>
-  <script src="js/ui.js?v=35"></script>
+  <script src="js/ui.js?v=36"></script>
   <script src="js/auth.js?v=29"></script>
   <script src="js/ai/config.js?v=16"></script>
   <script src="js/ai/gemini.js?v=16"></script>
