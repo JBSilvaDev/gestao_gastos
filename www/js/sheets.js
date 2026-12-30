@@ -283,57 +283,56 @@ async function ensureCardExtractSheet() {
 }
 
 async function loadCardExtractItems() {
-  cardExtractItems = [];
-  cardItemsByParentUuid = {};
-  cardExtractLastRow = 1;
-  try {
-    await ensureCardExtractSheet();
-    const range = encodeURIComponent(`${cardExtractSheetName}!A1:L`);
-    const data = await sheetsFetch(
-      `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`
-    );
-    const rows = data.values || [];
-    cardExtractLastRow = Math.max(rows.length, 1);
-    for (let idx = 1; idx < rows.length; idx++) {
-      const row = rows[idx];
-      if (!row || row.length < 5) continue;
-      const ativo = String(row[8] ?? 'TRUE').trim().toUpperCase() !== 'FALSE';
-      if (!ativo) continue;
-      const uuid = String(row[0] || '').trim();
-      const parentUuid = String(row[1] || '').trim();
-      const date = String(row[2] || '').trim();
-      const desc = String(row[3] || '').trim();
-      const amount = parseBRL(row[4]);
-      const recorrente = isSheetTrue(row[5]);
-      const rawQtd = parseInt(row[6], 10);
-      const qtdRecorrencia = Number.isFinite(rawQtd) && rawQtd > 0 ? rawQtd : 0;
-      const rawFechamento = parseInt(row[7], 10);
-      const fechamento = Number.isFinite(rawFechamento) && rawFechamento >= 1 && rawFechamento <= 31 ? rawFechamento : 0;
-      const createdAt = String(row[9] || '').trim();
-      const updatedAt = String(row[10] || '').trim();
-      const createdBy = String(row[11] || '').trim();
-      if (!parentUuid || (!desc && amount === 0)) continue;
-      const item = {
-        rowIndex: idx + 1,
-        uuid,
-        parentUuid,
-        date,
-        desc,
-        amount,
-        recorrente,
-        qtdRecorrencia,
-        fechamento,
-        createdAt,
-        updatedAt,
-        createdBy,
-      };
-      cardExtractItems.push(item);
-      if (!cardItemsByParentUuid[parentUuid]) cardItemsByParentUuid[parentUuid] = [];
-      cardItemsByParentUuid[parentUuid].push(item);
-    }
-  } catch (_) {
-    // Aba Extrato_Cartao ainda não criada ou inacessível
+  await ensureCardExtractSheet();
+  const range = encodeURIComponent(`${cardExtractSheetName}!A1:L`);
+  const data = await sheetsFetch(
+    `https://sheets.googleapis.com/v4/spreadsheets/${SPREADSHEET_ID}/values/${range}?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=FORMATTED_STRING`
+  );
+  const rows = data.values || [];
+  const items = [];
+  const itemsByParentUuid = {};
+
+  for (let idx = 1; idx < rows.length; idx++) {
+    const row = rows[idx];
+    if (!row || row.length < 5) continue;
+    const ativo = String(row[8] ?? 'TRUE').trim().toUpperCase() !== 'FALSE';
+    if (!ativo) continue;
+    const uuid = String(row[0] || '').trim();
+    const parentUuid = String(row[1] || '').trim();
+    const date = String(row[2] || '').trim();
+    const desc = String(row[3] || '').trim();
+    const amount = parseBRL(row[4]);
+    const recorrente = isSheetTrue(row[5]);
+    const rawQtd = parseInt(row[6], 10);
+    const qtdRecorrencia = Number.isFinite(rawQtd) && rawQtd > 0 ? rawQtd : 0;
+    const rawFechamento = parseInt(row[7], 10);
+    const fechamento = Number.isFinite(rawFechamento) && rawFechamento >= 1 && rawFechamento <= 31 ? rawFechamento : 0;
+    const createdAt = String(row[9] || '').trim();
+    const updatedAt = String(row[10] || '').trim();
+    const createdBy = String(row[11] || '').trim();
+    if (!parentUuid || (!desc && amount === 0)) continue;
+    const item = {
+      rowIndex: idx + 1,
+      uuid,
+      parentUuid,
+      date,
+      desc,
+      amount,
+      recorrente,
+      qtdRecorrencia,
+      fechamento,
+      createdAt,
+      updatedAt,
+      createdBy,
+    };
+    items.push(item);
+    if (!itemsByParentUuid[parentUuid]) itemsByParentUuid[parentUuid] = [];
+    itemsByParentUuid[parentUuid].push(item);
   }
+
+  cardExtractItems = items;
+  cardItemsByParentUuid = itemsByParentUuid;
+  cardExtractLastRow = Math.max(rows.length, 1);
 }
 
 async function addCardExtractItemsBatch(items) {
