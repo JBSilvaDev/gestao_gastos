@@ -24,6 +24,7 @@ public class MainActivity extends BridgeActivity implements ModifiedMainActivity
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        registerPlugin(SecureSessionStoragePlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
         requestAppPermissions();

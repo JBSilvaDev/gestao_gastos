@@ -55,6 +55,8 @@ flowchart TD
     - `ai.css`: chat do Assistente IA, player de áudio e tela Sobre.
   - `www/icon.svg`: ícone vetorial base utilizado como favicon web e como origem na geração dos ícones Android no CI.
 - `android/`: projeto nativo Android gerado e sincronizado pelo Capacitor.
+  - `app/src/main/java/.../SecureSessionStoragePlugin.java`: guarda a sessão Google cifrada com AES/GCM e chave não exportável do Android Keystore.
+  - `app/src/main/res/xml/backup_rules.xml` e `data_extraction_rules.xml`: excluem o arquivo de sessão dos backups e transferências entre aparelhos.
 - `capacitor.config.json`: configurações do Capacitor (`appId: com.inteligenciadebolso.app`, `appName: Inteligência de Bolso`).
 - `.github/workflows/build-apk.yml`: pipeline CI/CD de build e assinatura do APK Release Android via GitHub Actions, com geração de ícones, upload em Artifacts e publicação automática na aba **Releases** (`inteligencia-de-bolso.apk`).
 - `EXTRAS_MD/`: guias auxiliares de infraestrutura:
@@ -177,6 +179,7 @@ Ao importar o template `.xlsx` e convertê-lo para Google Sheets, alguns tipos/c
 - **Gestão Concorrente de Tokens (`renewTokenInPlace`):** Utilização de `tokenRenewalPromise` para inicialização e renovação do `accessToken`, impedindo race conditions em requisições disparadas em paralelo antes da conclusão da autenticação.
 - **Login Nativo Android (`loginWithNativeGoogle`):** Em plataforma nativa Capacitor, utiliza `Capacitor.Plugins.SocialLogin` (`@capgo/capacitor-social-login`) para obter o access token Google com os escopos necessários.
 - **Desbloqueio Biométrico (`getBiometricPlugin`, `unlockWithBiometrics`, `promptBiometricAuth`):** Usa a bridge `BiometricAuthNative` (com fallback para `BiometricAuth`) do plugin `@aparajita/capacitor-biometric-auth`, invocando `internalAuthenticate` (fallback `authenticate`) com `allowDeviceCredential: true`.
+- **Sessão Nativa Protegida (`SecureSessionStoragePlugin`, `saveSession`, `readSavedSession`):** No Android, o token OAuth e a validade ficam cifrados em AES/GCM com chave Android Keystore. Sessões válidas só são reutilizadas após biometria ou credencial segura do aparelho; sessões antigas em `localStorage` são migradas após autenticação bem-sucedida. O arquivo de sessão é excluído do backup e da transferência de dispositivo.
 - **Privacidade Inicial:** `hideValues = true` por padrão ao abrir o aplicativo.
 
 ### 🔄 Replicação de Recorrência (`replicateRecurringTransactions` e `replicateCardExtractRecurring`)

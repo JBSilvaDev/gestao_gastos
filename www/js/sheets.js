@@ -21,8 +21,7 @@ async function renewTokenInPlace() {
 }
 
 async function sheetsFetch(url, options = {}) {
-  const expiresAt = Number(localStorage.getItem(STORAGE_EXPIRES_KEY) || 0);
-  if (!accessToken || Date.now() >= expiresAt) {
+  if (!accessToken || Date.now() >= accessTokenExpiresAt) {
     await renewTokenInPlace();
   }
 

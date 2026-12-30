@@ -1,12 +1,67 @@
 let nativeGoogleInitialized = false;
+const NATIVE_SESSION_KEY = 'google_session';
+
+function getSecureSessionStorage() {
+  return window.Capacitor?.isNativePlatform?.()
+    ? window.Capacitor?.Plugins?.SecureSessionStorage
+    : null;
+}
+
+async function readSavedSession() {
+  if (window.Capacitor?.isNativePlatform?.()) {
+    const storage = getSecureSessionStorage();
+    if (!storage) throw new Error('Armazenamento seguro da sessão indisponível.');
+    const saved = await storage.get({ key: NATIVE_SESSION_KEY });
+    if (saved?.value) {
+      const session = JSON.parse(saved.value);
+      return { token: String(session.token || ''), expiresAt: Number(session.expiresAt) || 0, legacy: false };
+    }
+
+    return {
+      token: localStorage.getItem(STORAGE_TOKEN_KEY) || '',
+      expiresAt: Number(localStorage.getItem(STORAGE_EXPIRES_KEY) || 0),
+      legacy: true,
+    };
+  }
+
+  return {
+    token: localStorage.getItem(STORAGE_TOKEN_KEY) || '',
+    expiresAt: Number(localStorage.getItem(STORAGE_EXPIRES_KEY) || 0),
+    legacy: false,
+  };
+}
+
+async function saveSession(token, expiresAt) {
+  accessTokenExpiresAt = expiresAt;
+  if (window.Capacitor?.isNativePlatform?.()) {
+    const storage = getSecureSessionStorage();
+    if (!storage) throw new Error('Armazenamento seguro da sessão indisponível.');
+    await storage.set({ key: NATIVE_SESSION_KEY, value: JSON.stringify({ token, expiresAt }) });
+    localStorage.removeItem(STORAGE_TOKEN_KEY);
+    localStorage.removeItem(STORAGE_EXPIRES_KEY);
+    return;
+  }
+
+  localStorage.setItem(STORAGE_TOKEN_KEY, token);
+  localStorage.setItem(STORAGE_EXPIRES_KEY, String(expiresAt));
+}
+
+async function clearSavedSession() {
+  const storage = getSecureSessionStorage();
+  if (window.Capacitor?.isNativePlatform?.() && !storage) {
+    throw new Error('Armazenamento seguro da sessão indisponível.');
+  }
+  if (storage) await storage.remove({ key: NATIVE_SESSION_KEY });
+  localStorage.removeItem(STORAGE_TOKEN_KEY);
+  localStorage.removeItem(STORAGE_EXPIRES_KEY);
+}
 
 async function completeLoginWithToken(token, expiresIn = 3600, isRenewal = false) {
   accessToken = token;
   const expiresAt = Date.now() + ((expiresIn || 3600) - 60) * 1000;
   clearLoginError();
 
-  localStorage.setItem(STORAGE_TOKEN_KEY, accessToken);
-  localStorage.setItem(STORAGE_EXPIRES_KEY, String(expiresAt));
+  await saveSession(accessToken, expiresAt);
 
   if (isRenewal) return accessToken;
 
@@ -109,6 +164,7 @@ btnLogout.addEventListener('click', () => {
     google.accounts.oauth2.revoke(accessToken);
   }
   accessToken = null;
+  accessTokenExpiresAt = 0;
   tokenRenewalPromise = null;
   transactions = [];
   sheetLastRow = 1;
@@ -118,8 +174,7 @@ btnLogout.addEventListener('click', () => {
   if (typeof resetAiChat === 'function') resetAiChat();
   if (typeof resetHomeAiInsights === 'function') resetHomeAiInsights();
   document.getElementById('nav-btn-ai')?.classList.add('hidden');
-  localStorage.removeItem(STORAGE_TOKEN_KEY);
-  localStorage.removeItem(STORAGE_EXPIRES_KEY);
+  clearSavedSession().catch(() => showLoginError('Não foi possível remover a sessão salva do aparelho.'));
   localStorage.removeItem(STORAGE_EMAIL_KEY);
   localStorage.removeItem(STORAGE_NAME_KEY);
   localStorage.removeItem(STORAGE_PICTURE_KEY);
@@ -152,33 +207,55 @@ async function promptBiometricAuth(plugin) {
   return plugin.authenticate(options);
 }
 
-async function unlockWithBiometrics(isManualClick = false) {
+async function unlockWithBiometrics(isManualClick = false, storedSession = null) {
   clearLoginError();
-  const savedToken = localStorage.getItem(STORAGE_TOKEN_KEY);
-  const expiresAt = Number(localStorage.getItem(STORAGE_EXPIRES_KEY) || 0);
+  let session;
+  try {
+    session = storedSession || await readSavedSession();
+  } catch (_) {
+    showLoginError('Não foi possível acessar a sessão salva. Entre com o Google.');
+    return;
+  }
+  const savedToken = session.token;
+  const expiresAt = session.expiresAt;
   const hasValidToken = Boolean(savedToken && Date.now() < expiresAt);
   const BiometricAuth = getBiometricPlugin();
 
-  if (window.Capacitor?.isNativePlatform?.() && BiometricAuth) {
+  if (window.Capacitor?.isNativePlatform?.() && hasValidToken) {
+    if (!BiometricAuth) {
+      showLoginError('Biometria indisponível. Entre com o Google para continuar.');
+      return;
+    }
     try {
       const info = await BiometricAuth.checkBiometry();
       if (info?.isAvailable || info?.deviceIsSecure) {
         await promptBiometricAuth(BiometricAuth);
-      } else if (isManualClick) {
-        showLoginError('Biometria indisponível neste aparelho. Entre com o Google.');
+      } else {
+        showLoginError('Biometria ou bloqueio de tela indisponível. Entre com o Google.');
         return;
       }
     } catch (err) {
       showLoginError('Autenticação biométrica cancelada. Tente novamente ou entre com o Google.');
       return;
     }
-  } else if (isManualClick) {
+  } else if (isManualClick && window.Capacitor?.isNativePlatform?.() && !BiometricAuth) {
     showLoginError('Plugin de biometria não encontrado. Entre com o Google.');
     return;
   }
 
   if (hasValidToken) {
     accessToken = savedToken;
+    accessTokenExpiresAt = expiresAt;
+    if (window.Capacitor?.isNativePlatform?.() && session.legacy) {
+      try {
+        await saveSession(savedToken, expiresAt);
+      } catch (_) {
+        accessToken = null;
+        accessTokenExpiresAt = 0;
+        showLoginError('Não foi possível proteger a sessão salva. Entre com o Google.');
+        return;
+      }
+    }
     userEmailEl.textContent = localStorage.getItem(STORAGE_NAME_KEY) || localStorage.getItem(STORAGE_EMAIL_KEY) || 'Conectado';
     if (!localStorage.getItem(STORAGE_NAME_KEY)) {
       fetchUserEmail(accessToken).then(() => {
@@ -211,22 +288,27 @@ window.addEventListener('load', async () => {
     initGoogleAuth();
   }
 
-  const savedToken = localStorage.getItem(STORAGE_TOKEN_KEY);
-  const expiresAt = Number(localStorage.getItem(STORAGE_EXPIRES_KEY) || 0);
+  let session;
+  try {
+    session = await readSavedSession();
+  } catch (_) {
+    showLoginError('Não foi possível acessar a sessão salva. Entre com o Google.');
+    return;
+  }
+  const hasValidToken = Boolean(session.token && Date.now() < session.expiresAt);
   const savedEmail = localStorage.getItem(STORAGE_EMAIL_KEY);
-  const hasValidToken = Boolean(savedToken && Date.now() < expiresAt);
   const BiometricAuth = getBiometricPlugin();
 
   if (window.Capacitor?.isNativePlatform?.() && (hasValidToken || savedEmail)) {
     if (btnBiometricLogin && BiometricAuth) {
       btnBiometricLogin.classList.remove('hidden');
     }
-    await unlockWithBiometrics(false);
+    await unlockWithBiometrics(false, session);
     return;
   }
 
   if (hasValidToken) {
-    await unlockWithBiometrics(false);
+    await unlockWithBiometrics(false, session);
   }
 });
 

@@ -85,6 +85,7 @@ const CHART_COLORS = ['#f59e0b', '#8b5cf6', '#ef4444', '#3b82f6', '#ec4899', '#1
 
 let tokenClient = null;
 let accessToken = null;
+let accessTokenExpiresAt = 0;
 let tokenRenewalPromise = null;
 let transactions = [];
 let cardExtractItems = [];

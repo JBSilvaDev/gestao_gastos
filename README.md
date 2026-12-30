@@ -54,7 +54,7 @@
 - **Consultas e Dicas Financeiras:** Faça perguntas sobre seus gastos do mês, categorias com maiores despesas ou peça sugestões de economia.
 
 ### 🔐 Segurança e Nuvem
-- **Login com Google e Biometria:** Autenticação direta com sua conta Google, sem necessidade de senhas adicionais. No Android, sessões salvas podem ser desbloqueadas rapidamente por **digital / biometria do aparelho**.
+- **Login com Google e Biometria:** Autenticação direta com sua conta Google, sem necessidade de senhas adicionais. No Android, para reutilizar uma sessão salva, confirme com **digital / biometria ou credencial de bloqueio do aparelho**. Após restaurar o app em outro aparelho, entre novamente com o Google.
 - **Proteção de Chaves de API:** Campo de chave de API mascarado como senha e transmissão segura via cabeçalho HTTP.
 - **Dados no seu Google Sheets:** Todos os seus lançamentos ficam armazenados em uma planilha pessoal no Google Drive, dando a você controle total sobre suas finanças. Pelo menu do usuário, na opção **ID da Planilha**, cada usuário pode informar ou trocar o ID (ou link) da própria planilha.
 
