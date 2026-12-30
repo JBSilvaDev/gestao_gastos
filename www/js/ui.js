@@ -57,6 +57,7 @@ function switchTab(tabName) {
   }
 
   currentTab = tabName;
+  if (typeof updateCompactBalanceTopbar === 'function') updateCompactBalanceTopbar();
   requestAnimationFrame(() => {
     updateNavIndicator(tabName);
     if (tabName === 'ai') {
@@ -74,6 +75,9 @@ function updateEyeIcons() {
   const svg = hideValues ? EYE_CLOSED_SVG : EYE_OPEN_SVG;
   btnToggleEye.innerHTML = svg;
   btnToggleEyeTx.innerHTML = svg;
+  btnToggleEyeTopbar.innerHTML = svg;
+  btnToggleEyeTopbar.setAttribute('aria-label', hideValues ? 'Mostrar valores' : 'Ocultar valores');
+  btnToggleEyeTopbar.title = hideValues ? 'Mostrar valores' : 'Ocultar valores';
 }
 
 function toggleHideValues() {
@@ -105,6 +109,7 @@ if (btnThemeToggle) {
 updateEyeIcons();
 btnToggleEye.addEventListener('click', toggleHideValues);
 btnToggleEyeTx.addEventListener('click', toggleHideValues);
+btnToggleEyeTopbar.addEventListener('click', toggleHideValues);
 periodBtn.addEventListener('click', (e) => {
   e.stopPropagation();
   periodMenu.classList.toggle('hidden');
@@ -266,7 +271,7 @@ function initGlobalButtonGuard() {
 
       const btn = e.target?.closest?.('button');
       if (!btn || btn.disabled) return;
-      if (btn.matches('.ai-audio-play-btn, .ai-audio-speed-btn, #btn-toggle-eye, #btn-toggle-eye-tx')) return;
+      if (btn.matches('.ai-audio-play-btn, .ai-audio-speed-btn, #btn-toggle-eye, #btn-toggle-eye-tx, #btn-toggle-eye-topbar')) return;
 
       const last = Number(btn.dataset.lastClickAt || 0);
       if (last && now - last < 500) {
@@ -283,59 +288,14 @@ initGlobalButtonGuard();
 
 initSpreadsheetModal();
 
-(() => {
-  const balanceHeroEl = document.querySelector('#tab-dashboard .balance-hero');
-  if (!balanceHeroEl) return;
+const topbarEl = document.querySelector('.topbar');
+function updateCompactBalanceTopbar() {
+  if (!topbarEl) return;
+  topbarEl.classList.toggle('is-balance-compact', currentTab === 'dashboard' && window.scrollY > 110);
+}
 
-  const COMPACT_ENTER_Y = 110;
-  const COMPACT_EXIT_Y = 16;
-  const MIN_SCROLLABLE_RANGE = 140;
-  const TOGGLE_COOLDOWN_MS = 240;
-
-  let isHeroCompact = false;
-  let lastToggleAt = 0;
-  let scrollRafId = null;
-  let cooldownTimer = null;
-
-  const updateHeroCompactState = () => {
-    scrollRafId = null;
-    if (currentTab !== 'dashboard') return;
-
-    const now = performance.now();
-    const remaining = TOGGLE_COOLDOWN_MS - (now - lastToggleAt);
-    if (remaining > 0) {
-      if (!cooldownTimer) {
-        cooldownTimer = window.setTimeout(() => {
-          cooldownTimer = null;
-          updateHeroCompactState();
-        }, remaining);
-      }
-      return;
-    }
-
-    const y = window.scrollY || window.pageYOffset || 0;
-    const maxScroll = Math.max(0, document.documentElement.scrollHeight - window.innerHeight);
-
-    if (!isHeroCompact && y > COMPACT_ENTER_Y && maxScroll > MIN_SCROLLABLE_RANGE) {
-      isHeroCompact = true;
-      lastToggleAt = now;
-      balanceHeroEl.classList.add('is-compact');
-    } else if (isHeroCompact && y <= COMPACT_EXIT_Y) {
-      isHeroCompact = false;
-      lastToggleAt = now;
-      balanceHeroEl.classList.remove('is-compact');
-    }
-  };
-
-  window.addEventListener(
-    'scroll',
-    () => {
-      if (scrollRafId !== null) return;
-      scrollRafId = window.requestAnimationFrame(updateHeroCompactState);
-    },
-    { passive: true }
-  );
-})();
+window.addEventListener('scroll', updateCompactBalanceTopbar, { passive: true });
+updateCompactBalanceTopbar();
 
 navButtons.forEach((btn) => {
   btn.addEventListener('click', () => {

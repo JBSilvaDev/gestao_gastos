@@ -257,6 +257,9 @@ function renderSummary() {
   totalIncomeEl.textContent = formatBRL(income);
   totalExpenseEl.textContent = formatBRL(expense);
   totalBalanceEl.textContent = formatBRL(balance);
+  document.getElementById('topbar-total-income').textContent = totalIncomeEl.textContent;
+  document.getElementById('topbar-total-expense').textContent = totalExpenseEl.textContent;
+  document.getElementById('topbar-total-balance').textContent = totalBalanceEl.textContent;
 
   renderCharts(list);
   if (typeof window.refreshHomeAiInsights === 'function') {

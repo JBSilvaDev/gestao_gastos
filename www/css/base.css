@@ -164,9 +164,7 @@ body {
   right: 16px;
   max-width: 648px;
   margin: 0 auto;
-  background: rgba(246, 248, 250, 0.52);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: var(--surface);
   border: 1px solid var(--border-strong);
   border-radius: 18px;
   box-shadow: var(--shadow-sm);
@@ -179,7 +177,7 @@ body {
 }
 
 [data-theme="dark"] .topbar {
-  background: rgba(21, 30, 50, 0.52);
+  background: var(--surface);
 }
 
 .topbar .period-select,
@@ -295,6 +293,110 @@ body {
   display: flex;
   gap: 6px;
   flex-shrink: 0;
+}
+
+.topbar-balance {
+  display: none;
+}
+
+.topbar.is-balance-compact {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 8px;
+  padding: 8px 12px 10px;
+}
+
+.topbar.is-balance-compact .topbar-user {
+  grid-column: 1;
+}
+
+.topbar.is-balance-compact .period-dropdown {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+}
+
+.topbar.is-balance-compact .topbar-actions {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+}
+
+.topbar.is-balance-compact .user-email {
+  max-width: 70px;
+}
+
+.topbar.is-balance-compact .avatar {
+  width: 28px;
+  height: 28px;
+}
+
+.topbar.is-balance-compact .period-select {
+  padding: 6px 8px;
+  font-size: 12px;
+}
+
+.topbar.is-balance-compact .topbar-balance {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  border-top: 1px solid var(--border);
+  padding-top: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.topbar-balance-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.topbar-balance-item small {
+  color: var(--muted);
+  font-size: 10px;
+  line-height: 1.2;
+}
+
+.topbar-balance-item strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.topbar-balance-label {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.topbar-balance-eye {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.topbar-balance-eye svg {
+  width: 14px;
+  height: 14px;
 }
 
 /* Container */

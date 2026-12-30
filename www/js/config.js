@@ -118,6 +118,7 @@ const btnLogout = document.getElementById('btn-logout');
 const btnThemeToggle = document.getElementById('btn-theme-toggle');
 const btnToggleEye = document.getElementById('btn-toggle-eye');
 const btnToggleEyeTx = document.getElementById('btn-toggle-eye-tx');
+const btnToggleEyeTopbar = document.getElementById('btn-toggle-eye-topbar');
 const loginError = document.getElementById('login-error');
 const userEmailEl = document.getElementById('user-email');
 const periodBtn = document.getElementById('period-btn');
